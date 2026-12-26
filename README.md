@@ -27,7 +27,7 @@ The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](h
 
 ![The Audio page, with an album ready for an SD card](docs/audio.png)
 
-**Version 0.0.6.** Everything has been tested on a computer and on a simulated ESP32-S3, but not on a real board yet. The simulator has no real Wi-Fi, card slot, sound chip or screen, so speed, sound and picture on a real board still need checking. Please report how it runs on yours.
+**Version 0.0.6.** This version has been tested on a computer, but its film player fixes have not been tested on a simulated ESP32-S3 or a real board yet. Earlier versions were tested on a simulator, which has no real Wi-Fi, card slot, sound chip or screen. Speed, sound and picture on a real board still need checking. Please report how it runs on yours.
 
 ## Contents
 
@@ -91,8 +91,8 @@ If Rust is missing or older than 1.88, install it from [rustup.rs](https://rustu
 Then download and start the encoder:
 
 ```
-git clone https://github.com/MindFarter/ESP32_Media_Encoder.git
-cd ESP32_Media_Encoder
+git clone https://github.com/MindFarter/ESP_Media_Encoder.git
+cd ESP_Media_Encoder
 cargo run --release
 ```
 

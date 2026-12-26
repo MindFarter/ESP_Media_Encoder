@@ -69,7 +69,7 @@ pub fn c_file(items: &[Item], film: Option<&Player>, prefix: &str, hooks: bool) 
     }
     let prefix = c_name(prefix);
     let mut out = String::from(
-        "/* Made by ESP32_Media_Encoder. https://github.com/MindFarter/ESP32_Media_Encoder\n\
+        "/* Made by ESP32_Media_Encoder. https://github.com/MindFarter/ESP_Media_Encoder\n\
          \x20* Put this file beside the .ino of your LCD Wizard project (LVGL 9).\n\
          \x20* In LCD Wizard: File > Project settings > Your own code > My own code: setup and loop hooks.\n\
          \x20* You do not need to edit it: export it again to change the animations.\n\
