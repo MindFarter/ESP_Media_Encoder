@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32_Media_Encoder</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><path fill='%23ff8a1f' d='M1 1h2v2h2V1h2v2H5v2h2v2H5V5H3v2H1V5h2V3H1z'/></svg>">
+<style>
+:root{--bg:#14161b;--panel:#1d2027;--field:#282c35;--line:#363b47;--text:#eceef2;--dim:#a3a9b7;--hot:#ff8a1f;--gold:#ffc83d;--red:#ff6b5e;--good:#5fd38d;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,"Ubuntu","Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;letter-spacing:.2px}
+header small{color:var(--dim)}
+main{display:grid;grid-template-columns:330px minmax(320px,1fr) 300px;gap:16px;padding:16px 20px;align-items:start}
+section{background:var(--panel);border-radius:10px;padding:16px}
+h2{font-size:15px;margin:0 0 10px}
+h3{font-size:13px;margin:18px 0 6px;color:var(--gold);font-weight:600}
+label{display:block;margin:8px 0;color:var(--dim);font-size:13px}
+label.tick{display:flex;gap:8px;align-items:flex-start;color:var(--text);font-size:14px}
+input,select,button{font:inherit;color:var(--text)}
+input[type=text],input[type=number],select{width:100%;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin-top:3px}
+input[type=checkbox],input[type=range]{accent-color:var(--hot)}
+input[type=range]{width:100%;margin:4px 0 0}
+input[type=color]{width:100%;height:34px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:3px}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button,.button{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:8px 12px;cursor:pointer;color:var(--text);text-decoration:none;display:inline-block;font-size:14px}
+button:hover,.button:hover{border-color:var(--hot)}
+button:disabled{opacity:.45;cursor:default;border-color:var(--line)}
+.main{background:var(--hot);border-color:var(--hot);color:#1b1105;font-weight:650}
+.main:hover{background:var(--gold);border-color:var(--gold)}
+.pick{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--field);border-radius:8px;padding:3px;margin-bottom:8px}
+.pick button{background:none;border:0;padding:7px 4px;border-radius:6px;color:var(--dim)}
+.pick button[aria-pressed=true]{background:var(--hot);color:#1b1105;font-weight:650}
+.sizes{display:flex;flex-wrap:wrap;gap:6px}
+.sizes button{padding:5px 9px;font-size:13px}
+.sizes button[aria-pressed=true]{border-color:var(--hot);color:var(--gold)}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:18px 14px;text-align:center;color:var(--dim);cursor:pointer;display:block;margin:0}
+#drop.over,#drop:hover{border-color:var(--hot);color:var(--text)}
+#drop b{color:var(--text);display:block;font-size:15px;margin-bottom:3px}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+#stage{min-height:360px;border-radius:8px;display:grid;place-items:center;position:relative;background:#2c303b;overflow:hidden;padding:18px}
+#big{image-rendering:pixelated;max-width:100%;max-height:480px}
+#empty{color:var(--dim);max-width:40ch;text-align:center}
+#stage.busy #big{opacity:.45}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.real{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13px;margin-right:auto}
+.real span{background:#2c303b;border-radius:6px;padding:6px;display:grid;place-items:center;max-height:172px;overflow:hidden}
+.swatch{width:26px;height:26px;padding:0;border-radius:50%}
+.swatch[aria-pressed=true]{outline:2px solid var(--hot);outline-offset:2px}
+#facts{display:flex;flex-wrap:wrap;gap:6px 26px;margin:16px 0 0;align-items:baseline}
+#facts b{font-size:30px;color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums}
+#facts span{color:var(--dim);font-size:14px}
+#facts strong{color:var(--text)}
+.note{border-left:3px solid var(--gold);background:#2b2719;padding:8px 12px;margin:10px 0 0;border-radius:0 6px 6px 0;font-size:14px}
+.note.red{border-color:var(--red);background:#321f1f}
+.note.good{border-color:var(--good);background:#1c2b23}
+#crop{position:relative;cursor:crosshair;touch-action:none;user-select:none;line-height:0;margin-top:6px}
+#crop img{width:100%;border-radius:6px;background:repeating-conic-gradient(#3a3f4b 0 25%,#2c303b 0 50%) 0/16px 16px}
+#crop i{position:absolute;border:2px solid var(--hot);box-shadow:0 0 0 999px #0009;pointer-events:none}
+#crop div{position:absolute;inset:0;overflow:hidden;border-radius:6px;pointer-events:none}
+.icon{display:grid;grid-template-columns:56px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line);align-items:start}
+.icon canvas{image-rendering:pixelated;max-width:52px;max-height:52px}
+.icon .face{width:56px;height:56px;background:#2c303b;border-radius:8px;display:grid;place-items:center}
+.icon input{padding:4px 7px!important;font-size:13px}
+.icon label{margin:4px 0;font-size:12px}
+.icon small{color:var(--dim)}
+.icon .x{border:0;background:none;color:var(--dim);padding:0 2px;float:right;font-size:13px}
+.icon .x:hover{color:var(--red)}
+.hint{color:var(--dim);font-size:13px;margin:6px 0}
+details summary{cursor:pointer;color:var(--dim);font-size:13px;margin-top:10px}
+#pack .main{width:100%;text-align:center;margin-top:12px}
+@media(max-width:1100px){main{grid-template-columns:320px 1fr}#pack{grid-column:1/-1}}
+@media(max-width:720px){main{grid-template-columns:1fr;padding:12px}#stage{min-height:240px}}
+nav{display:flex;gap:4px;margin-left:8px}
+nav button{background:none;border:0;color:var(--dim);padding:6px 12px}
+nav button[aria-pressed=true]{background:var(--field);color:var(--text)}
+#screen{width:100%;aspect-ratio:4/3;background:#000;border-radius:8px;display:grid;place-items:center;overflow:hidden;color:var(--dim)}
+#screen canvas{height:100%;max-width:100%;object-fit:contain;image-rendering:auto}
+#seek{flex:1}
+.film{display:grid;grid-template-columns:96px 1fr;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line);align-items:center}
+.film img,.film .blank{grid-row:span 2;width:96px;height:60px;object-fit:cover;border-radius:6px;background:#000}
+.film b{display:block;overflow-wrap:anywhere}
+.film small,.board small{color:var(--dim);display:block}
+.film .bar,.board .bar{margin:0;gap:6px}
+.film button,.board button{padding:5px 10px;font-size:13px}
+.film.now b{color:var(--hot)}
+progress{width:100%;height:6px;accent-color:var(--hot);margin-top:6px}
+.board{border-top:1px solid var(--line);padding:10px 0}
+.board .bar{margin-top:8px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+#films .main.wide{width:100%;margin-top:10px}
+@media(max-width:1100px){#films>:last-child{grid-column:1/-1}}
+@media(max-width:560px){.film img,.film .blank{grid-row:auto}.film>.bar{grid-column:1/-1}}
+.album{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:18px;padding-bottom:6px}
+.album b{overflow-wrap:anywhere}
+.song{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:8px 0;border-top:1px solid var(--line);align-items:center}
+.song small{color:var(--dim);display:block}
+.song b{overflow-wrap:anywhere;font-weight:500}
+.song.now b{color:var(--hot)}
+.song .bar{margin:0;gap:6px}
+.song button,.album button{padding:5px 10px;font-size:13px}
+#player{width:100%;margin-bottom:6px}
+#audio .main.wide,.cardbox .main.wide{width:100%;margin-top:10px}
+#audio ol{margin:8px 0 0;padding-left:20px;color:var(--dim);font-size:13px;line-height:1.55}
+@media(max-width:1100px){#audio>:last-child{grid-column:1/-1}}
+@media(max-width:560px){.song{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>ESP32_Media_Encoder</h1><small id="version"></small><nav id="tabs"><button data-v="animations">Animations</button><button data-v="films">Films</button><button data-v="audio">Audio</button></nav></header>
+<main id="animations">
+<section aria-label="Settings">
+  <label id="drop"><input id="file" type="file" multiple accept="video/*,image/*,.lva,.zip"><b>Drop your animation here</b><span id="dropped">Video, GIF, drawing, spritesheet, or a set of PNG frames</span></label>
+
+  <h3>What are you making?</h3>
+  <div class="pick" id="kind"><button data-v="icon">Icon</button><button data-v="screen">Full screen</button></div>
+  <label>Board<select id="board"></select></label>
+  <details><summary>Board details</summary><div class="two">
+    <label>Screen width<input type="number" id="bw" min="10" max="1024"></label><label>Screen height<input type="number" id="bh" min="10" max="1024"></label>
+    <label>Flash (MB)<input type="number" id="bf" min="1" max="128"></label><label>PSRAM (MB)<input type="number" id="bp" min="0" max="64"></label></div></details>
+  <div id="iconsizes"><label style="margin-bottom:4px">Icon size</label><div class="sizes" id="sizes"></div></div>
+  <div class="two"><label>Width<input type="number" id="w" min="10" max="1024"></label><label>Height<input type="number" id="h" min="10" max="1024"></label></div>
+
+  <h3>Movement</h3>
+  <div id="still" hidden>
+    <label>This is one picture<select id="motion"><option value="none">Keep it still</option><option value="spin">Spin</option><option value="swing">Swing</option><option value="bounce">Bounce</option><option value="float">Float up and down</option><option value="pulse">Pulse</option><option value="shake">Shake</option><option value="slide">Slide across</option></select></label>
+    <label id="amountrow">How much<input type="range" id="amount" min="0.1" max="1" step="0.1" value="0.5"></label>
+    <label class="tick"><input type="checkbox" id="issheet">It is a spritesheet</label>
+    <div class="two" id="grid" hidden><label>Columns<input type="number" id="cols" min="1" max="64" value="4"></label><label>Rows<input type="number" id="rows" min="1" max="64" value="1"></label></div>
+  </div>
+  <div class="two"><label>Start at (seconds)<input type="number" id="start" min="0" step="0.1" value="0"></label><label>Length (seconds)<input type="number" id="seconds" min="0.1" max="30" step="0.1" value="2"></label></div>
+  <div class="two"><label>Frames a second<input type="number" id="fps" min="1" max="30" value="12"></label>
+  <label>Then<select id="repeat"><option value="loop">Loop</option><option value="bounce">Play back and forth</option><option value="once">Stop at the end</option></select></label></div>
+
+  <h3>Look</h3>
+  <label>Colours<select id="colours"><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option><option>128</option><option>256</option></select></label>
+  <label>Background<select id="background"><option value="auto">Remove it (find the colour for me)</option><option value="pick">Remove this colour</option><option value="keep">Keep it</option></select></label>
+  <div id="removal">
+    <label id="backrow" hidden>Colour to remove<input type="color" id="back" value="#00c800"></label>
+    <label>Strength<input type="range" id="strength" min="5" max="120" value="30"></label>
+    <label class="tick"><input type="checkbox" id="outside">Only around the outside (keeps white eyes on a white background)</label>
+    <label class="tick"><input type="checkbox" id="trim" checked>Zoom in on the drawing</label>
+  </div>
+  <label class="tick"><input type="checkbox" id="fill">Fill the whole size and cut off the edges</label>
+  <label class="tick"><input type="checkbox" id="crisp">Pixel art (keep hard edges)</label>
+  <label>Video clean-up<input type="range" id="clean" min="0" max="20" value="4"></label>
+  <label>Compression<select id="effort"><option value="smallest">Smallest file</option><option value="fastest">Easiest for the board</option></select></label>
+  <div id="cropbox" hidden><h3>Crop</h3><p class="hint">Drag a box around the part you want.</p>
+    <div id="crop"><img id="shot" alt="First frame of your animation" draggable="false"><div><i id="box" hidden></i></div></div>
+    <button id="uncrop" style="margin-top:8px" hidden>Use the whole picture</button></div>
+</section>
+
+<section aria-label="Preview">
+  <div id="stage"><p id="empty">Your animation will play here, exactly as it will look on the board.</p><canvas id="big" hidden></canvas></div>
+  <div class="bar" id="under" hidden>
+    <div class="real">Real size <span><canvas id="small"></canvas></span></div>
+    <div id="backs" style="display:flex;gap:8px;margin-left:auto" role="group" aria-label="Preview background"></div>
+  </div>
+  <div id="notes" aria-live="polite"></div>
+  <div id="result" hidden>
+    <div id="facts"></div>
+    <div class="bar">
+      <input type="text" id="name" placeholder="Name, such as wheelbarrow" aria-label="Animation name" style="flex:1;min-width:160px;margin:0">
+      <button class="main" id="add">Add to pack</button>
+    </div>
+    <div class="bar"><span class="hint">Or save just this one:</span><button data-save="lva">.lva</button><button data-save="gif">GIF</button><button data-save="png">Spritesheet</button></div>
+  </div>
+</section>
+
+<section id="pack" aria-label="Icon pack">
+  <h2>Icon pack</h2>
+  <p class="hint" id="nopack">Add animations here, then export them all as one file for LCD Wizard.</p>
+  <div id="icons"></div>
+  <div id="packtools" hidden>
+    <p class="hint" id="total"></p>
+    <button class="main" id="cpp">Export for LCD Wizard</button>
+    <p class="hint">Put <b>my_animations.cpp</b> beside the .ino. An animation with no widget name is left out.<span id="withfilms" hidden> The film player goes in the same file.</span></p>
+    <details><summary>Export options</summary>
+      <label>LCD Wizard code prefix<input type="text" id="prefix" value="ui"></label>
+      <label class="tick"><input type="checkbox" id="ownloop">My project already has its own user_loop()</label>
+      <p class="hint" id="ownhint" hidden>Add this line inside your user_loop():<br><code>extern void lva_animations(void); lva_animations();</code></p>
+      <button id="header">Export for other LVGL projects</button></details>
+    <h3>Share this pack</h3>
+    <label>Pack name<input type="text" id="pname"></label><label>Made by<input type="text" id="pauthor"></label><label>Licence<input type="text" id="plicence" placeholder="Such as CC0 or CC BY 4.0"></label>
+    <button id="zip">Save pack</button>
+  </div>
+  <label class="button" style="margin-top:10px;font-size:14px;color:var(--text)">Open a pack<input type="file" id="openpack" accept=".zip,.lva" multiple hidden></label>
+</section>
+</main>
+
+<main id="films" hidden>
+<section aria-label="Add a film">
+  <h2>Add a film</h2>
+  <label id="fdrop" class="button" style="display:block;text-align:center;margin:0;padding:14px;color:var(--text)">Choose a film, or drop it here<input id="ffile" type="file" accept="video/*,.mkv,.avi" hidden></label>
+  <label>Or a link straight to a video, or its place on this computer<input type="text" id="fsource" placeholder="https://… or /home/me/Videos/film.mp4"></label>
+  <button id="flook">Look at it</button>
+  <div id="ffound" class="note good" hidden></div>
+  <button class="main wide" id="fadd" hidden>Add to the Library</button>
+  <div id="fnotes" aria-live="polite"></div>
+
+  <h3>How it will look</h3>
+  <label>Board<select id="fboard"></select></label>
+  <div class="two"><label>Panel width<input type="number" id="fw" min="32" max="1024"></label><label>Panel height<input type="number" id="fh" min="32" max="1024"></label></div>
+  <label>A wide film on a tall screen<select id="fturn"><option value="none">Keep it upright</option><option value="right">Lay it along the screen (turn right)</option><option value="left">Lay it along the screen (turn left)</option></select></label>
+  <label class="tick"><input type="checkbox" id="ffill">Fill the panel and cut off the edges</label>
+  <div class="two"><label>Quality<select id="fquality"><option value="small">Smaller</option><option value="balanced" selected>Balanced</option><option value="best">Best</option></select></label>
+  <label>Frames a second<input type="number" id="ffps" min="5" max="30" value="15"></label></div>
+  <label class="tick"><input type="checkbox" id="fsound" checked>Sound</label>
+
+  <details id="foldermore"><summary>Watch a folder</summary>
+    <p class="hint">New films in this folder are added by themselves, with the settings above.</p>
+    <label>Folder<input type="text" id="folder" placeholder="/home/me/Videos"></label><button id="foldersave">Save</button><p class="hint" id="folderstate"></p></details>
+  <details><summary>Add a camera</summary>
+    <p class="hint">An RTSP or MJPEG camera, picture only. Its password stays on this computer.</p>
+    <label>Name<input type="text" id="cname" placeholder="Front door"></label><label>Address<input type="text" id="clink" placeholder="rtsp://name:password@192.168.1.30/stream" autocomplete="off"></label><button id="cadd">Add camera</button></details>
+</section>
+
+<section aria-label="Library">
+  <div id="screen"><span id="nothing">Choose a film below to watch it here, just as the board will show it.</span><canvas id="movie" hidden></canvas></div>
+  <div class="bar" id="controls" hidden><button id="pp">Pause</button><input type="range" id="seek" min="0" value="0" aria-label="Place in the film"><span id="clock" class="hint"></span><label style="margin:0;width:90px">Volume<input type="range" id="fvol" min="0" max="100" value="70"></label></div>
+  <h2 style="margin-top:18px">Library</h2>
+  <div id="library"></div>
+</section>
+
+<section aria-label="Boards">
+  <h2>Boards playing now</h2>
+  <div id="boards"></div>
+  <div class="cardbox" data-for="films"></div>
+  <h3>Put the player on a board</h3>
+  <label>LCD Wizard panel to play films in<input type="text" id="panel" placeholder="Such as FilmPanel"></label>
+  <label style="margin-bottom:0">Sound chip pins (leave empty for no sound)</label>
+  <div class="three"><label>BCLK<input type="number" id="bclk" min="0" max="54"></label><label>LRCLK<input type="number" id="lrclk" min="0" max="54"></label><label>DIN<input type="number" id="din" min="0" max="54"></label></div>
+  <button class="main wide" id="fcpp">Export for LCD Wizard</button>
+  <p class="hint">One file, <b>my_animations.cpp</b>, with this player and your icon pack. Put it beside the .ino. The board joins the Wi-Fi with LCD Wizard's own WiFi Setup widget, and finds this computer by itself. You only export again if you change the panel, the pins or the icons, not when you add films.</p>
+  <details><summary>If the board cannot find this computer</summary>
+    <p class="hint">Ubuntu's firewall may be blocking it. In a terminal: <code>sudo ufw allow 8566</code></p>
+    <label>Or give the board this computer's address<input type="text" id="computer" placeholder="Such as 192.168.1.20"></label></details>
+</section>
+</main>
+
+<main id="audio" hidden>
+<section aria-label="Add music">
+  <h2>Add music</h2>
+  <label class="button" style="display:block;text-align:center;margin:0;padding:14px;color:var(--text)">Choose songs, or drop them here<input id="afiles" type="file" multiple accept="audio/*,.flac,.wav,.mp3,.m4a,.ogg,.opus,.aif,.aiff,.wma,.wv,.ape" hidden></label>
+  <label class="button" style="display:block;text-align:center;margin:8px 0 0;padding:9px;color:var(--text)">Choose a whole folder<input id="afolder" type="file" webkitdirectory hidden></label>
+  <label>Or a song or folder on this computer, or a link straight to a song<input type="text" id="asource" placeholder="/home/me/Music/Album"></label>
+  <button id="aadd">Add</button>
+  <div id="anotes" aria-live="polite"></div>
+  <h3>What to make</h3>
+  <label>Kind<select id="akind"><option value="small">MP3</option><option value="lossless">Lossless (FLAC)</option><option value="sound">Interface sound</option></select></label>
+  <label id="akbpsrow">MP3 quality<select id="akbps"><option value="320">Best, 320</option><option value="0">Variable, smaller than 320</option><option value="256" selected>High, 256</option><option value="192">Good, 192</option><option value="128">Smallest, 128</option></select></label>
+  <p class="hint" id="akindhint"></p>
+</section>
+
+<section aria-label="Music Library">
+  <h2>Music</h2>
+  <audio id="player" controls hidden></audio>
+  <div id="songs"></div>
+</section>
+
+<section aria-label="SD card">
+  <div class="cardbox" data-for="audio"></div>
+  <h3>Play it in LCD Wizard</h3>
+  <ol>
+    <li>In <b>Hardware &gt; Devices</b>, add the SD card.</li>
+    <li>Add an <b>Internet Radio</b> widget, or use the one you have.</li>
+    <li>In its settings, set <b>Also plays the MP3 files in</b> to <b>/music</b>.</li>
+    <li>Only if you made FLAC files: set <b>File types</b> to <b>MP3, WAV, AAC and FLAC</b>.</li>
+    <li>For skipping inside MP3s, turn on <b>Shuffle, repeat all and seek</b>.</li>
+  </ol>
+  <p class="hint">Titles, covers and skipping work with MP3 only.</p>
+  <h3>Interface sounds</h3>
+  <p class="hint">Press <b>Save</b> beside the sound. In LCD Wizard, open <b>Assets &gt; Add sound</b> and choose it, then give a button the action <b>Play audio</b>.</p>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const kb = n => n < 10240 ? (n / 1024).toFixed(1) + ' KB' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+let boards = [], kind = 'icon', iconSize = 50, crop = null, source = null, stamp = 0, timer;
+
+async function call(url, body) {
+  let r;
+  try { r = await fetch(url, body === undefined ? {} : { method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body) }); }
+  catch { throw Error('The encoder has stopped. Start it again in the terminal, then reload this page.'); }
+  if (!r.ok) throw Error((await r.json()).error);
+  return r.headers.get('Content-Type') === 'application/json' ? r.json() : r;
+}
+function note(list) {
+  $('notes').replaceChildren(...list.map(n => Object.assign(document.createElement('p'), { className: 'note ' + n.level, textContent: n.text })));
+}
+const problem = e => note([{ level: 'red', text: e.message }]);
+const guard = f => async (...a) => { try { await f(...a); } catch (e) { problem(e); } };
+
+/* Plays raw frames on one or more canvases until something else takes them over. */
+function play(canvases, info, bytes) {
+  const size = info.w * info.h * 4, turn = {};
+  let f = 0;
+  for (const c of canvases) { c.width = info.w; c.height = info.h; c.turn = turn; }
+  (function next() {
+    if (canvases[0].turn !== turn || (canvases[0].dataset.temp && !canvases[0].isConnected)) return;
+    const img = new ImageData(new Uint8ClampedArray(bytes, f * size, size), info.w, info.h);
+    for (const c of canvases) c.getContext('2d').putImageData(img, 0, 0);
+    f++;
+    if (f === info.frames) { if (!info.looped) return setTimeout(() => { f = 0; next(); }, 1500); f = 0; }
+    setTimeout(next, info.frame_ms);
+  })();
+}
+
+function settings() {
+  const n = id => Number($(id).value), hex = $('back').value;
+  return {
+    w: n('w'), h: n('h'), fps: n('fps'), colours: n('colours'), start: n('start'), seconds: n('seconds'), repeat: $('repeat').value,
+    background: $('background').value, back_colour: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), strength: n('strength'),
+    outside: $('outside').checked, trim: $('trim').checked, crop, fill: $('fill').checked, crisp: $('crisp').checked, onto: null,
+    motion: source?.kind === 'still' && !$('issheet').checked ? $('motion').value : 'none', amount: n('amount'), clean: n('clean'), effort: $('effort').value,
+    sheet: source?.kind === 'still' && $('issheet').checked ? [n('cols'), n('rows')] : null,
+  };
+}
+const board = () => ({ name: $('board').value, w: +$('bw').value, h: +$('bh').value, flash_mb: +$('bf').value, psram_mb: +$('bp').value });
+
+function show() {
+  document.querySelectorAll('#kind button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === kind));
+  document.querySelectorAll('#sizes button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === +$('w').value && $('w').value === $('h').value));
+  $('iconsizes').hidden = kind !== 'icon';
+  $('still').hidden = source?.kind !== 'still';
+  $('grid').hidden = !$('issheet').checked;
+  $('motion').parentElement.hidden = $('issheet').checked;
+  $('amountrow').hidden = $('issheet').checked || ['none', 'spin', 'slide'].includes($('motion').value);
+  $('backrow').hidden = $('background').value !== 'pick';
+  $('removal').hidden = $('background').value === 'keep';
+  $('uncrop').hidden = !crop;
+}
+function changed() { show(); clearTimeout(timer); if (source) timer = setTimeout(make, 250); }
+
+async function make() {
+  const mine = ++stamp;
+  $('stage').classList.add('busy');
+  try {
+    const r = await call('/api/make', { settings: settings(), board: board() });
+    const bytes = await (await call('/api/made.raw')).arrayBuffer();
+    if (mine !== stamp) return;
+    $('empty').hidden = true;
+    for (const id of ['big', 'under', 'result']) $(id).hidden = false;
+    play([$('big'), $('small')], r, bytes);
+    document.querySelector('.real').hidden = r.w > 160 || r.h > 160;
+    const room = $('stage').clientWidth - 36, zoom = Math.max(1, Math.floor(Math.min(room / r.w, 440 / r.h)));
+    $('big').style.width = r.w * zoom + 'px';
+    const fact = (a, b) => { const s = document.createElement('span'); const t = document.createElement('strong'); t.textContent = a; s.append(t, ' ' + b); return s; };
+    const size = Object.assign(document.createElement('b'), { textContent: kb(r.bytes) });
+    $('facts').replaceChildren(size, fact(r.frames, 'frames'), fact(r.colours, 'colours'), fact(kb(r.ram), 'of memory to play'), fact('About ' + r.busiest_ms + ' ms', 'to unpack the busiest frame (estimate)'), fact(kb(r.sheet_bytes), 'as an uncompressed spritesheet'));
+    note(r.warnings.length ? r.warnings : [{ level: 'good', text: 'This fits your board well.' }]);
+  } catch (e) {
+    if (mine === stamp) { $('result').hidden = $('under').hidden = true; $('big').hidden = true; problem(e); }
+  } finally { if (mine === stamp) $('stage').classList.remove('busy'); }
+}
+
+const load = guard(async files => {
+  files = [...files];
+  if (!files.length) return;
+  if (files.every(f => /\.(lva|zip)$/i.test(f.name))) return openPacks(files);
+  $('dropped').textContent = 'Opening…';
+  source = null; crop = null; $('box').hidden = true;
+  try {
+    for (const [i, f] of files.entries())
+      source = await call(`/api/source?name=${encodeURIComponent(f.name)}${i ? '' : '&first=1'}${i === files.length - 1 ? '&last=1' : ''}`, f);
+  } catch (e) { source = null; $('dropped').textContent = 'Video, GIF, drawing, spritesheet, or a set of PNG frames'; $('cropbox').hidden = true; throw e; }
+  const n = files[0].name.replace(/\.[^.]+$/, '').replace(/[\s_-]*\d+$/, '');
+  $('dropped').textContent = files.length > 1 ? `${files.length} frames` : files[0].name;
+  $('name').value = n || 'animation';
+  $('start').value = 0;
+  const longest = source.kind !== 'video' ? 30 : kind === 'icon' ? 4 : 10, // a GIF or drawn frames are already a finished loop
+    whole = source.seconds || (source.kind === 'frames' ? source.frames / $('fps').value : 2);
+  $('seconds').value = Math.max(0.1, Math.min(longest, whole)).toFixed(1);
+  $('cropbox').hidden = false;
+  shot();
+  changed();
+});
+const shot = () => { if (source) $('shot').src = `/api/source.png?t=${$('start').value || 0}&n=${Date.now()}`; };
+
+/* Icon pack */
+async function pack(p) {
+  $('nopack').hidden = p.icons.length > 0;
+  $('packtools').hidden = !p.icons.length;
+  for (const [id, k] of [['pname', 'name'], ['pauthor', 'author'], ['plicence', 'licence']]) if (document.activeElement !== $(id)) $(id).value = p.about[k];
+  const used = p.icons.filter(i => i.widgets.trim());
+  $('total').textContent = `${p.icons.length} in the pack. ${used.length} will be exported: ${kb(used.reduce((a, i) => a + i.bytes, 0))} of flash, ${kb(used.reduce((a, i) => a + i.ram, 0))} of memory if all play at once.`;
+  $('icons').replaceChildren(...p.icons.map((icon, i) => {
+    const el = document.createElement('div');
+    el.className = 'icon';
+    el.innerHTML = '<div class="face"><canvas data-temp="1"></canvas></div><div><button class="x">Remove</button><small></small><label>Name<input type="text"></label><label>LCD Wizard widget<input type="text" placeholder="Such as Worker"></label></div>';
+    const [name, widgets] = el.querySelectorAll('input');
+    name.value = icon.name; widgets.value = icon.widgets;
+    el.querySelector('small').textContent = `${icon.w} x ${icon.h}, ${kb(icon.bytes)}`;
+    name.onchange = widgets.onchange = guard(async () => pack(await call('/api/pack/edit?i=' + i, { name: name.value, widgets: widgets.value })).catch(problem));
+    const x = el.querySelector('.x');
+    x.setAttribute('aria-label', 'Remove ' + icon.name);
+    x.onclick = guard(async () => { if (confirm(`Remove ${icon.name} from the pack?`)) pack(await call('/api/pack/remove?i=' + i, {})); });
+    call('/api/pack/icon.raw?i=' + i).then(r => r.arrayBuffer()).then(b => play([el.querySelector('canvas')], icon, b)).catch(() => {});
+    return el;
+  }));
+}
+const openPacks = guard(async files => { for (const f of files) await pack(await call('/api/pack/open?name=' + encodeURIComponent(f.name), f)); });
+const save = guard(async url => keepFile(await call(url)));
+async function keepFile(r) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = /filename="(.+)"/.exec(r.headers.get('Content-Disposition'))[1];
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+}
+
+/* Wiring */
+$('file').onchange = e => { load(e.target.files); e.target.value = ''; };
+$('openpack').onchange = e => { openPacks([...e.target.files]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); if (!$('animations').hidden) load(e.dataTransfer.files); else if (!$('audio').hidden) sendMusic(e.dataTransfer.files); else if (e.dataTransfer.files[0]) sendFilm(e.dataTransfer.files[0]); });
+function setKind(k) {
+  kind = k;
+  [$('w').value, $('h').value] = k === 'icon' ? [iconSize, iconSize] : [$('bw').value, $('bh').value];
+  $('colours').value = k === 'icon' ? 16 : 64;
+  $('background').value = k === 'icon' ? 'auto' : 'keep';
+  $('fps').value = k === 'icon' ? 12 : 15;
+  $('fill').checked = k === 'screen';
+  changed();
+}
+document.querySelectorAll('#kind button').forEach(b => b.onclick = () => setKind(b.dataset.v));
+for (const s of [10, 16, 20, 24, 32, 40, 48, 50]) {
+  const b = Object.assign(document.createElement('button'), { textContent: s + ' px' });
+  b.dataset.v = s;
+  b.onclick = () => { iconSize = $('w').value = $('h').value = s; changed(); };
+  $('sizes').append(b);
+}
+$('board').onchange = () => {
+  const b = boards[$('board').selectedIndex];
+  [$('bw').value, $('bh').value, $('bf').value, $('bp').value] = [b.w, b.h, b.flash_mb, b.psram_mb];
+  if (kind === 'screen') [$('w').value, $('h').value] = [b.w, b.h];
+  changed();
+};
+for (const id of ['w', 'h', 'motion', 'amount', 'issheet', 'cols', 'rows', 'start', 'seconds', 'fps', 'repeat', 'colours', 'background', 'back', 'strength', 'outside', 'trim', 'fill', 'crisp', 'clean', 'effort', 'bw', 'bh', 'bf', 'bp']) $(id).addEventListener('input', changed);
+$('start').addEventListener('change', shot);
+for (const c of ['#2c303b', '#000000', '#ffffff', '#1f6f3f', '#24508f']) {
+  const b = Object.assign(document.createElement('button'), { className: 'swatch', title: c });
+  b.style.background = c;
+  b.setAttribute('aria-label', 'Preview on ' + c);
+  b.setAttribute('aria-pressed', c === '#2c303b');
+  b.onclick = () => { $('stage').style.background = document.querySelector('.real span').style.background = c; $('backs').childNodes.forEach(o => o.setAttribute('aria-pressed', o === b)); };
+  $('backs').append(b);
+}
+let from = null;
+const spot = e => { const r = $('shot').getBoundingClientRect(), c = v => Math.max(0, Math.min(1, v)); return [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)]; };
+$('crop').onpointerdown = e => { from = spot(e); $('crop').setPointerCapture(e.pointerId); };
+$('crop').onpointermove = e => {
+  if (!from) return;
+  const to = spot(e), x = Math.min(from[0], to[0]), y = Math.min(from[1], to[1]), w = Math.abs(to[0] - from[0]), h = Math.abs(to[1] - from[1]), pc = v => v * 100 + '%';
+  Object.assign($('box').style, { left: pc(x), top: pc(y), width: pc(w), height: pc(h) });
+  $('box').hidden = false;
+  const [W, H] = [$('shot').naturalWidth, $('shot').naturalHeight];
+  crop = [x * W, y * H, Math.max(1, w * W), Math.max(1, h * H)].map(Math.round);
+};
+$('crop').onpointerup = () => { if (!from) return; from = null; if (crop && (crop[2] < 4 || crop[3] < 4)) { crop = null; $('box').hidden = true; } changed(); };
+$('uncrop').onclick = () => { crop = null; $('box').hidden = true; changed(); };
+document.querySelectorAll('[data-save]').forEach(b => b.onclick = () => save(`/api/save.${b.dataset.save}?name=${encodeURIComponent($('name').value)}`));
+$('add').onclick = guard(async () => pack(await call('/api/pack/add?name=' + encodeURIComponent($('name').value), {})));
+function exportCode() {
+  const more = $('panel').value.trim() ? ['panel', 'bclk', 'lrclk', 'din', 'computer'].filter(id => $(id).value.trim()).map(id => `&${id}=${encodeURIComponent($(id).value.trim())}`).join('') : '';
+  return call(`/api/pack/my_animations.cpp?prefix=${encodeURIComponent($('prefix').value)}${$('ownloop').checked ? '&own_loop=1' : ''}${more}`);
+}
+$('cpp').onclick = guard(async () => keepFile(await exportCode()));
+$('header').onclick = () => save('/api/pack/animations.h');
+$('zip').onclick = () => save('/api/pack/save.zip');
+$('ownloop').onchange = () => $('ownhint').hidden = !$('ownloop').checked;
+for (const id of ['pname', 'pauthor', 'plicence']) $(id).onchange = guard(async () => pack(await call('/api/pack/about', { name: $('pname').value, author: $('pauthor').value, licence: $('plicence').value })));
+
+/* ---- Films ---- */
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const time = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+const fnote = (text, level = 'red') => ['fnotes', 'anotes'].forEach(id => $(id).replaceChildren(...(text ? [el('p', { className: 'note ' + level, textContent: text })] : [])));
+const fguard = f => async (...a) => { fnote(); try { await f(...a); } catch (e) { fnote(e.message); } };
+const look = () => ({ w: +$('fw').value, h: +$('fh').value, fps: +$('ffps').value, quality: $('fquality').value, fill: $('ffill').checked, turn: $('fturn').value, sound: $('fsound').checked });
+let found = null, lib = { films: [], songs: [], cards: [], waiting: [], cameras: [], boards: [] }, watching = null, drawn = '';
+
+/* Plays the same stream a board gets, unpacked the same way. */
+const STEPS = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+function hear(d, out, c) {
+  let now = d[c * 4] | d[c * 4 + 1] << 8, step = d[c * 4 + 2];
+  if (now > 32767) now -= 65536;
+  for (let i = 0; i < out.length; i++) {
+    const code = d[8 + i] >> c * 4 & 15, s = STEPS[step];
+    let v = s >> 3;
+    if (code & 4) v += s;
+    if (code & 2) v += s >> 1;
+    if (code & 1) v += s >> 2;
+    now = Math.max(-32768, Math.min(32767, code & 8 ? now - v : now + v));
+    step = Math.max(0, Math.min(88, step + [-1, -1, -1, -1, 2, 4, 6, 8][code & 7]));
+    out[i] = now / 32768;
+  }
+}
+async function watchFilm(item, ms) {
+  stopFilm();
+  const me = watching = { item, stop: new AbortController(), audio: new AudioContext(), ms: 0, live: !item.stats };
+  const gain = me.gain = me.audio.createGain();
+  gain.gain.value = ($('fvol').value / 100) ** 2;
+  gain.connect(me.audio.destination);
+  $('nothing').hidden = true; $('movie').hidden = $('controls').hidden = false; $('pp').textContent = 'Pause';
+  $('seek').hidden = me.live; $('seek').max = me.live ? 0 : Math.round(item.stats.seconds);
+  drawn = ''; showLibrary();
+  const on = () => watching === me, nap = t => new Promise(r => setTimeout(r, t));
+  try {
+    const r = await fetch(`/api/library/stream/${item.id}${ms === undefined ? '' : '?ms=' + Math.round(ms)}`, { signal: me.stop.signal });
+    if (!r.ok) throw Error((await r.json()).error);
+    const from = r.body.getReader(), parts = [];
+    let have = 0;
+    const take = async n => {
+      while (have < n) { const { done, value } = await from.read(); if (done) throw Error('end'); parts.push(value); have += value.length; }
+      const out = new Uint8Array(n);
+      for (let at = 0; at < n;) { const p = parts[0], k = Math.min(p.length, n - at); out.set(p.subarray(0, k), at); at += k; k === p.length ? parts.shift() : parts[0] = p.subarray(k); }
+      have -= n;
+      return out;
+    };
+    const u16 = (d, i) => d[i] | d[i + 1] << 8, u32 = (d, i) => (u16(d, i) | u16(d, i + 2) << 16) >>> 0;
+    const start = await take(8), head = new Uint8Array(u16(start, 6));
+    head.set(start); head.set(await take(head.length - 8), 8);
+    const w = u16(head, 8), h = u16(head, 10), rate = u16(head, 24), cols = w / 16, canvas = $('movie'), g = canvas.getContext('2d'), old = new OffscreenCanvas(w, h), og = old.getContext('2d');
+    canvas.width = w; canvas.height = h;
+    const tables = [0xff, 0xd8];
+    let at = 40;
+    for (let i = 0; i < 2; i++, at += 64) tables.push(0xff, 0xdb, 0, 67, i, ...head.subarray(at, at + 64));
+    const frame = tables.length + 7;
+    tables.push(0xff, 0xc0, 0, 17, 8, 0, 16, 0, 0, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1);
+    for (const id of [0, 0x10, 1, 0x11]) { const n = 16 + head.subarray(at, at + 16).reduce((a, b) => a + b); tables.push(0xff, 0xc4, 0, n + 3, id, ...head.subarray(at, at + n)); at += n; }
+    tables.push(0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0);
+    let begin = null, base = 0;
+    const clock = () => (me.audio.currentTime - begin) * 1000 + base;
+    while (on()) {
+      const r = await take(8), kind = String.fromCharCode(r[0]), ms = u32(r, 4), d = await take(u32(r, 0) >>> 8);
+      if (begin === null) { begin = me.audio.currentTime + 0.15; base = ms; }
+      if (kind === 'E') { while (on() && clock() < ms) await nap(50); break; }
+      if (kind === 'A') {
+        const b = me.audio.createBuffer(2, d.length - 8, rate), s = me.audio.createBufferSource(), due = begin + (ms - base) / 1000;
+        hear(d, b.getChannelData(0), 0); hear(d, b.getChannelData(1), 1);
+        s.buffer = b; s.connect(gain);
+        if (due >= me.audio.currentTime) s.start(due);
+        continue;
+      }
+      const list = [], moves = [], full = kind === 'K';
+      let p = full ? 0 : Math.ceil(cols * h / 16 / 4);
+      for (let i = 0; i < cols * h / 16; i++) {
+        const m = full ? 2 : d[i >> 2] >> (i & 3) * 2 & 3;
+        if (m === 2) list.push(i);
+        if (m === 1) { moves.push([i, d[p] << 24 >> 24, d[p + 1] << 24 >> 24]); p += 2; }
+      }
+      let img = null;
+      if (list.length) {
+        const n = list.length * 16;
+        tables[frame] = n >> 8; tables[frame + 1] = n & 255;
+        img = await createImageBitmap(new Blob([new Uint8Array(tables), d.subarray(p), new Uint8Array([0xff, 0xd9])]));
+      }
+      if (!me.live) { if (clock() > ms + 1500 && me.audio.state === 'running') begin += (clock() - ms) / 1000; while (on() && clock() < ms) await nap(Math.min(30, Math.max(1, ms - clock()))); }
+      if (!on()) return;
+      if (moves.length) { og.drawImage(canvas, 0, 0); for (const [i, x, y] of moves) { const bx = i % cols * 16, by = Math.floor(i / cols) * 16; g.drawImage(old, bx + x, by + y, 16, 16, bx, by, 16, 16); } }
+      list.forEach((i, n) => g.drawImage(img, n * 16, 0, 16, 16, i % cols * 16, Math.floor(i / cols) * 16, 16, 16));
+      img?.close();
+      me.ms = ms;
+      if (!me.dragging) $('seek').value = ms / 1000;
+      $('clock').textContent = me.live ? 'Live' : `${time(ms / 1000)} of ${time(item.stats.seconds)}`;
+    }
+  } catch (e) {
+    if (!on()) return;
+    if (e.message !== 'end') fnote(e.message);
+    else if (me.live) fnote('The camera stopped answering.');
+  }
+  if (on()) stopFilm();
+}
+function stopFilm() {
+  if (!watching) return;
+  watching.stop.abort(); watching.audio.close(); watching = null;
+  $('nothing').hidden = false; $('movie').hidden = $('controls').hidden = true;
+  drawn = ''; showLibrary();
+}
+$('pp').onclick = () => { const run = watching.audio.state !== 'running'; run ? watching.audio.resume() : watching.audio.suspend(); $('pp').textContent = run ? 'Pause' : 'Play'; };
+$('seek').oninput = () => { watching.dragging = true; };
+$('seek').onchange = () => watchFilm(watching.item, $('seek').value * 1000);
+$('fvol').oninput = () => { if (watching) watching.gain.gain.value = ($('fvol').value / 100) ** 2; };
+
+/* ---- SD cards ---- */
+let dest = '', cardsShown = '';
+const cardPath = () => dest === '*' ? $$('.cardbox input')[0]?.value.trim() || '' : dest;
+const $$ = q => [...document.querySelectorAll(q)];
+function showCards() {
+  const key = JSON.stringify(lib.cards);
+  if (key === cardsShown) return;
+  cardsShown = key;
+  if (dest !== '*' && !lib.cards.some(c => c.path === dest)) dest = lib.cards[0]?.path || '';
+  for (const box of $$('.cardbox')) {
+    const typed = box.querySelector('input')?.value || '', films = box.dataset.for === 'films';
+    const pick = el('select', {}, ...lib.cards.map(c => new Option(c.name, c.path)), ...(lib.cards.length ? [] : [new Option('No card found', '')]), new Option('Another folder', '*'));
+    pick.value = dest;
+    const other = el('label', { textContent: 'Folder', hidden: dest !== '*' }, el('input', { type: 'text', placeholder: '/media/me/CARD', value: typed })), warn = el('p', { className: 'note red', hidden: true });
+    const all = el('button', { className: 'main wide', textContent: films ? 'Copy all films to the card' : 'Copy all music to the card' });
+    const say = () => { const c = lib.cards.find(c => c.path === dest); warn.textContent = c?.problem || ''; warn.hidden = !c?.problem; all.disabled = !dest || !!c?.problem; };
+    pick.onchange = () => { dest = pick.value; cardsShown = ''; showCards(); };
+    other.lastChild.oninput = e => $$('.cardbox input').forEach(i => { if (i !== e.target) i.value = e.target.value; });
+    all.onclick = fguard(() => toCard(films ? lib.films : lib.songs.filter(t => t.folder !== 'Interface sounds'), films ? 'films' : 'music'));
+    box.replaceChildren(el(films ? 'h3' : 'h2', { textContent: 'SD card' }), el('label', { textContent: 'Card' }, pick), other, warn, all,
+      el('p', { className: 'hint', textContent: films ? 'Films go in a folder called films. The board lists them beside the ones on this computer, and plays them without Wi-Fi.' : 'Music goes in a folder called music, sorted by artist and album.' }));
+    say();
+  }
+}
+async function toCard(items, folder) {
+  const to = cardPath(), bad = lib.cards.find(c => c.path === to)?.problem;
+  if (bad) throw Error(bad);
+  if (to) return tell('copy', { ids: items.map(i => i.id), source: to });
+  if (items.length > 1) throw Error('Put a card in this computer first, or choose Another folder.');
+  // No card here: the browser saves the file, to be moved by hand.
+  location.href = '/api/library/save/' + items[0].id;
+  fnote(`Put this file in a folder called ${folder} on the card.`, 'good');
+}
+
+const tell = (what, body) => call('/api/library/' + what, body).then(l => { lib = l; showLibrary(); });
+const boardName = b => 'Board ' + b.id.slice(-4);
+function showLibrary() {
+  // Built again only when something in it changed, so buttons do not move under the mouse.
+  const key = JSON.stringify([lib.films, lib.songs, lib.waiting, lib.cameras, playing, lib.boards.map(b => b.id), watching?.item.id]);
+  if (key !== drawn) {
+    drawn = key;
+    const button = (text, f, label) => { const b = el('button', { textContent: text }); if (label) b.setAttribute('aria-label', label); b.onclick = fguard(f); return b; };
+    const row = (item, facts, warning) => {
+      const ms = item.resume_ms || 0, picture = item.stats ? el('img', { src: '/api/library/still/' + item.id, alt: '', loading: 'lazy' }) : el('div', { className: 'blank' });
+      const words = el('div', {}, el('b', { textContent: item.name }), el('small', { textContent: facts }));
+      if (warning) words.append(el('small', { textContent: warning, style: 'color:var(--gold)' }));
+      const bar = el('div', { className: 'bar' }, button(ms ? 'Carry on here' : 'Play here', () => watchFilm(item, ms || undefined)),
+        ...(ms ? [button('From the start', () => watchFilm(item, 0))] : []),
+        ...lib.boards.map(b => button('On ' + boardName(b).toLowerCase(), () => tell('order', { id: b.id, order: `play ${item.id} ${ms}` }))),
+        ...(item.stats ? [button('SD card', () => toCard([item], 'films'), `Put ${item.name} on an SD card`)] : []),
+        button('Rename', async () => { const n = prompt('New name', item.name); if (n) await tell('rename', { id: item.id, name: n }); }),
+        button('Delete', async () => { if (!confirm(`Delete ${item.name} from the Library? The film it was made from is not touched.`)) return; if (watching?.item.id === item.id) stopFilm(); await tell('remove', { id: item.id }); }));
+      return el('div', { className: 'film' + (watching?.item.id === item.id ? ' now' : '') }, picture, words, bar);
+    };
+    const waitRow = w => {
+      const over = w.state === 'failed' || w.state === 'finished', what = { waiting: 'Waiting its turn', downloading: 'Downloading', encoding: 'Encoding', copying: 'Copying', failed: w.problem, finished: w.problem }[w.state], words = el('div', {}, el('b', { textContent: w.name }), el('small', { textContent: what + (w.done && !over ? ` ${Math.floor(w.done * 100)}%` : ''), style: w.state === 'failed' ? 'color:var(--red)' : w.state === 'finished' ? 'color:var(--green,#5fce8b)' : '' }));
+      if (!over) words.append(el('progress', { max: 1, value: w.done }));
+      return el('div', { className: w.what === 'film' ? 'film' : 'song' }, ...(w.what === 'film' ? [el('div', { className: 'blank' })] : []), words, el('div', { className: 'bar' }, button(over ? 'Clear' : 'Stop', () => tell('remove', { id: w.id }), (over ? 'Clear ' : 'Stop ') + w.name)));
+    }, waiting = lib.waiting.filter(w => w.what !== 'song').map(waitRow);
+    $('library').replaceChildren(...waiting, ...lib.cameras.map(c => row(c, `Camera, ${c.look.w} x ${c.look.h} panel`)),
+      ...lib.films.map(f => row(f, `${time(f.stats.seconds)}, ${kb(f.stats.bytes)}, ${f.stats.w} x ${f.stats.h}, ${f.look.fps} a second${f.stats.sound ? '' : ', no sound'}${f.resume_ms ? `, stopped at ${time(f.resume_ms / 1000)}` : ''}`, f.warning)),
+      ...(lib.films.length + lib.cameras.length + waiting.length ? [] : [el('p', { className: 'hint', textContent: 'No films yet. Add one on the left. The first one also lets boards on your home network reach this Library.' })]));
+    const albums = new Map();
+    for (const t of lib.songs) { if (!albums.has(t.folder)) albums.set(t.folder, []); albums.get(t.folder).push(t); }
+    $('songs').replaceChildren(...lib.waiting.filter(w => w.what !== 'film').map(waitRow), ...[...albums].sort((a, b) => a[0].localeCompare(b[0])).flatMap(([folder, songs]) => {
+      songs.sort((a, b) => a.file.localeCompare(b.file, undefined, { numeric: true }));
+      const own = folder === 'Interface sounds', all = songs.reduce((n, t) => n + t.done.bytes, 0);
+      return [el('div', { className: 'album' }, el('div', {}, el('b', { textContent: folder.replace('/', ', ') || 'Songs without an artist' }), el('small', { className: 'hint', textContent: ` ${songs.length} ${songs.length === 1 ? 'file' : 'files'}, ${kb(all)}` })),
+        el('div', { className: 'bar', style: 'margin:0' }, ...(own ? [] : [button('SD card', () => toCard(songs, 'music'), `Put ${folder || 'these songs'} on an SD card`)]),
+          button('Delete', async () => { if (confirm(`Delete ${songs.length === 1 ? songs[0].file : `these ${songs.length} files`} from the Library? The originals are not touched.`)) await tell('remove', { ids: songs.map(t => t.id) }); }, `Delete ${folder || 'these songs'}`))),
+        ...songs.map(t => el('div', { className: 'song' + (playing === t.id ? ' now' : '') }, el('div', {}, el('b', { textContent: t.file }), el('small', { textContent: `${time(t.done.seconds)}, ${kb(t.done.bytes)}${t.done.source_bytes > t.done.bytes * 1.02 ? `, was ${kb(t.done.source_bytes)}` : ''}${t.done.exact ? ', identical to the original' : ''}` }), ...(t.done.note ? [el('small', { textContent: t.done.note })] : [])),
+          el('div', { className: 'bar' }, button('Play', () => playSong(t), 'Play ' + t.file), button('Save', () => { location.href = '/api/library/save/' + t.id; }, 'Save ' + t.file), ...(own || songs.length > 1 ? [button('Delete', () => tell('remove', { id: t.id }), 'Delete ' + t.file)] : []))))];
+    }), ...(lib.songs.length + lib.waiting.filter(w => w.what !== 'film').length ? [] : [el('p', { className: 'hint', textContent: 'No music yet. Add some on the left.' })]));
+  }
+  showCards();
+  const ids = lib.boards.map(b => b.id).join();
+  if ($('boards').dataset.ids !== ids) {
+    $('boards').dataset.ids = ids;
+    $('boards').replaceChildren(...(lib.boards.length ? lib.boards.map(b => {
+      const say = f => fguard(() => tell('order', { id: b.id, order: f(lib.boards.find(x => x.id === b.id) || b) })), key = (t, f) => { const k = el('button', { textContent: t }); k.onclick = say(f); return k; };
+      const card = el('div', { className: 'board' }, el('b', { textContent: boardName(b) }), el('small'), el('progress', { max: 1, value: 0 }), el('small'),
+        el('div', { className: 'bar' }, key('-10', b => 'seek ' + Math.max(0, b.ms - 10000)), key('Pause', b => b.state === 'paused' ? 'resume' : 'pause'), key('+10', b => 'seek ' + (b.ms + 10000)), key('Vol -', b => 'volume ' + Math.max(0, b.volume - 10)), key('Vol +', b => 'volume ' + Math.min(100, b.volume + 10)), key('Stop', () => 'stop')));
+      card.id = 'board' + b.id;
+      return card;
+    }) : [el('p', { className: 'hint', textContent: 'None yet. A board shows up here when its film player finds this computer.' })]));
+  }
+  for (const b of lib.boards) {
+    const card = $('board' + b.id), item = [...lib.films, ...lib.cameras].find(f => f.id === b.film) || (b.film ? { name: 'a film on its SD card' } : null), [what, more] = card.querySelectorAll('small'), all = item?.stats?.seconds;
+    what.textContent = item ? { playing: 'Playing ', paused: 'Paused: ', loading: 'Loading ', ended: 'Finished ' }[b.state] + item.name : 'Ready';
+    more.textContent = item ? `${all ? `${time(b.ms / 1000)} of ${time(all)}, ` : ''}${(b.ahead_ms / 1000).toFixed(0)} s loaded ahead, volume ${b.volume}${b.late ? `, ${b.late} pictures skipped` : ''}` : `Volume ${b.volume}`;
+    card.querySelector('progress').value = all ? b.ms / 1000 / all : 0;
+    card.querySelector('progress').hidden = card.querySelector('.bar').hidden = !item;
+    card.querySelectorAll('button')[1].textContent = b.state === 'paused' ? 'Play' : 'Pause';
+  }
+  $('folderstate').textContent = lib.folder ? (lib.folder_problem || 'Watching ' + lib.folder) : '';
+}
+(async function follow() {
+  if ($('animations').hidden && !document.hidden) try { lib = await call('/api/library'); showLibrary(); } catch { /* the next try, or the next click, says what is wrong */ }
+  setTimeout(follow, 1000);
+})();
+
+/* ---- Audio ---- */
+const music = () => ({ kind: $('akind').value, kbps: +$('akbps').value });
+const SONG = /\.(wav|flac|mp3|m4a|aac|ogg|opus|oga|aiff?|wma|wv|ape)$/i;
+const sendMusic = fguard(async list => {
+  const songs = [...list].filter(f => SONG.test(f.name)).sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, { numeric: true }));
+  if (!songs.length) throw Error('There is no music in that. For a folder, use Choose a whole folder.');
+  const failed = [], how = 'music=' + encodeURIComponent(JSON.stringify(music()));
+  for (const f of songs) try { await sendFile(f, how); } catch (e) { failed.push(`${f.name}: ${e.message}`); }
+  if (failed.length) throw Error(failed.join(' '));
+});
+$('afiles').onchange = $('afolder').onchange = e => { sendMusic([...e.target.files]); e.target.value = ''; };
+$('aadd').onclick = fguard(async () => { if (!$('asource').value.trim()) throw Error('Type where the music is, or paste a link.'); await tell('music', { source: $('asource').value, music: music() }); $('asource').value = ''; });
+$('akind').onchange = () => {
+  $('akbpsrow').hidden = $('akind').value !== 'small';
+  $('akindhint').textContent = { lossless: 'CD-quality music stays exactly the same, in a smaller file than WAV. Finer music becomes 16-bit, which is what the board plays. MP3s are left as they are. FLAC needs an extra decoder on the board and more memory, so it may not fit without PSRAM. It always plays from the start, and its titles and covers are not shown.',
+    small: 'The best choice for most boards. It needs no extra decoder, and titles, covers and skipping all work.' + ($('akbps').value === '0' ? ' Variable sounds about the same as 320. It uses less data for quiet parts, so a skip can land a little off.' : ''), sound: 'A click, alarm or alert for LCD Wizard, up to 32 seconds and 256 KB.' }[$('akind').value];
+};
+$('akbps').onchange = $('akind').onchange;
+$('akind').onchange();
+let playing = '';
+async function playSong(t) {
+  // Fetched whole, so the browser can skip inside it.
+  const b = await (await call('/api/library/save/' + t.id)).blob(), p = $('player');
+  if (p.src) URL.revokeObjectURL(p.src);
+  p.src = URL.createObjectURL(b); p.hidden = false; playing = t.id; showLibrary(); await p.play();
+}
+
+$('flook').onclick = fguard(async () => {
+  $('ffound').hidden = $('fadd').hidden = true;
+  const source = $('fsource').value.trim();
+  if (!source) return fnote('Paste a link, or type where the film is.');
+  found = await call('/api/library/look', { source });
+  estimate();
+});
+function estimate() {
+  if (!found) return;
+  const l = look(), turned = l.turn !== 'none', [w, h] = turned ? [found.h, found.w] : [found.w, found.h], s = Math.min(l.w / w, l.h / h),
+    blocks = l.fill ? l.w * l.h / 256 : w * s * h * s / 256, size = found.seconds * (blocks * l.fps * 30 * { small: 0.75, balanced: 1, best: 1.6 }[l.quality] + (l.sound && found.sound ? 33000 : 0));
+  $('ffound').textContent = `${time(found.seconds)} long, ${found.w} x ${found.h}, ${found.sound ? 'with sound' : 'no sound'}${found.bytes ? `, ${kb(found.bytes)} to fetch` : ''}. It will be about ${kb(size)} in the Library.`;
+  $('ffound').hidden = $('fadd').hidden = false;
+}
+$('fsource').oninput = () => { found = null; $('ffound').hidden = $('fadd').hidden = true; };
+$('fadd').onclick = fguard(async () => { await tell('add', { source: $('fsource').value, look: look() }); $('fsource').value = ''; $('fsource').oninput(); });
+const sendFile = (file, more) => new Promise((ok, no) => {
+  const x = new XMLHttpRequest();
+  x.open('POST', `/api/library/upload?name=${encodeURIComponent(file.name)}&${more}`);
+  x.upload.onprogress = e => fnote(`Copying ${file.name}: ${Math.floor(e.loaded / e.total * 100)}%`, 'good');
+  x.onload = () => { const a = JSON.parse(x.responseText); if (x.status !== 200) return no(Error(a.error)); fnote(); lib = a; showLibrary(); ok(); };
+  x.onerror = () => no(Error(`${file.name} could not be copied. Is there enough disk space?`));
+  x.send(file);
+});
+const sendFilm = fguard(file => sendFile(file, 'look=' + encodeURIComponent(JSON.stringify(look()))));
+$('ffile').onchange = e => { if (e.target.files[0]) sendFilm(e.target.files[0]); e.target.value = ''; };
+$('foldersave').onclick = fguard(() => tell('folder', { source: $('folder').value, look: look() }));
+$('cadd').onclick = fguard(async () => { fnote('Looking for the camera…', 'good'); await tell('camera', { name: $('cname').value, source: $('clink').value, look: look() }); $('cname').value = $('clink').value = ''; fnote(); });
+$('fcpp').onclick = fguard(async () => { if (!$('panel').value.trim()) return fnoteExport('Type the name of the LCD Wizard panel first.'); fnoteExport(''); try { keepFile(await exportCode()); } catch (e) { fnoteExport(e.message); } });
+function fnoteExport(t) { $('fcpp').parentElement.querySelector('.note')?.remove(); if (t) $('fcpp').after(el('p', { className: 'note red', textContent: t })); }
+$('fboard').onchange = () => { const b = boards[$('fboard').selectedIndex]; [$('fw').value, $('fh').value] = [b.w, b.h]; estimate(); };
+for (const id of ['fw', 'fh', 'fturn', 'ffill', 'fquality', 'ffps', 'fsound']) $(id).addEventListener('input', estimate);
+
+/* Remembers the player's settings in this browser, so the next export matches the last. */
+const kept = ['panel', 'bclk', 'lrclk', 'din', 'computer', 'prefix'];
+try { for (const id of kept) { const v = localStorage.getItem('film.' + id); if (v !== null) $(id).value = v; } } catch { /* storage is off */ }
+const remember = () => { $('withfilms').hidden = !$('panel').value.trim(); try { for (const id of kept) localStorage.setItem('film.' + id, $(id).value); } catch { /* storage is off */ } };
+for (const id of kept) $(id).addEventListener('input', remember);
+remember();
+function openTab(name) {
+  for (const id of ['animations', 'films', 'audio']) $(id).hidden = id !== name;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === name));
+  history.replaceState(null, '', '#' + name);
+  if (name !== 'animations') call('/api/library').then(l => { lib = l; if (document.activeElement !== $('folder')) $('folder').value = l.folder || ''; showLibrary(); }).catch(e => fnote(e.message));
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => openTab(b.dataset.v));
+openTab(['#films', '#audio'].includes(location.hash) ? location.hash.slice(1) : 'animations');
+
+guard(async () => {
+  const s = await call('/api/start');
+  boards = s.boards;
+  $('version').textContent = 'v' + s.version;
+  $('board').append(...boards.map(b => new Option(b.name)));
+  $('fboard').append(...boards.map(b => new Option(b.name)));
+  $('board').onchange();
+  $('fboard').onchange();
+  setKind('icon');
+  pack(s.pack);
+})();
+</script>
+</body>
+</html>

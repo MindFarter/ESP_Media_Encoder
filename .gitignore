@@ -1,0 +1,5 @@
+/target
+/floorplan
+tests/lvgl/project/my_animations.*
+.DS_Store
+tests/board/main/my_animations.cpp

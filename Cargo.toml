@@ -1,0 +1,14 @@
+[workspace]
+members = ["engine", "app"]
+resolver = "2"
+
+[workspace.package]
+version = "0.0.6"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/MindFarter/ESP32_Media_Encoder"
+
+# Encoding is all pixel loops, so optimise even in debug builds.
+[profile.dev]
+opt-level = 2

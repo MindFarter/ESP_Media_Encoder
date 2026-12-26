@@ -1,0 +1,13 @@
+[
+  {"name": "ESP32-S3-Pico + 2 inch touch screen", "w": 240, "h": 320, "flash_mb": 16, "psram_mb": 2},
+  {"name": "ESP32-S3-Pico + 2 inch, on its side", "w": 320, "h": 240, "flash_mb": 16, "psram_mb": 2},
+  {"name": "ESP32-S3, 1.47 inch", "w": 172, "h": 320, "flash_mb": 16, "psram_mb": 8},
+  {"name": "ESP32-S3, 1.28 inch round", "w": 240, "h": 240, "flash_mb": 16, "psram_mb": 2},
+  {"name": "ESP32-S3, 3.5 inch", "w": 320, "h": 480, "flash_mb": 16, "psram_mb": 8},
+  {"name": "ESP32-S3, 4.3 inch", "w": 800, "h": 480, "flash_mb": 16, "psram_mb": 8},
+  {"name": "ESP32-P4, 4.3 inch", "w": 480, "h": 800, "flash_mb": 16, "psram_mb": 32},
+  {"name": "ESP32 Cheap Yellow Display, 2.8 inch", "w": 320, "h": 240, "flash_mb": 4, "psram_mb": 0},
+  {"name": "M5Stack Cardputer", "w": 240, "h": 135, "flash_mb": 8, "psram_mb": 0},
+  {"name": "ESP32-C6, small screen", "w": 172, "h": 320, "flash_mb": 4, "psram_mb": 0},
+  {"name": "Other board", "w": 240, "h": 240, "flash_mb": 4, "psram_mb": 0}
+]

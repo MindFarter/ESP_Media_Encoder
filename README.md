@@ -1,0 +1,463 @@
+# ESP32_Media_Encoder
+
+Three tools in one, for ESP32 screens:
+
+- **Animations.** Turn short 2D animations into tiny files that play on the board itself. Make animated icons for buttons and panels, or fill the whole screen.
+- **Films.** Play whole films with sound on an ESP32-S3, from its SD card or streamed from your computer over your home Wi-Fi. Cameras too.
+- **Audio.** Turn any music into files that play well on a board: MP3, lossless FLAC, or short interface sounds.
+
+It works alongside [LCD Wizard](https://lcdwizard.com) and with any LVGL 9 project.
+
+> [!IMPORTANT]
+> **ESP32_Media_Encoder is not affiliated with LCD Wizard in any way.** It is not made, endorsed or supported by LCD Wizard.
+>
+> It was created by a community member to help the community with media on ESP32 boards, and to help the wider LVGL community.
+>
+> This app will always remain open source, and it is maintained by the community.
+>
+> Please report problems with this app here, not to LCD Wizard.
+
+![A dancing catfish at 200x200 with a transparent background](docs/catfish.gif)
+
+![The encoder with the catfish loaded](docs/screenshot.png)
+
+![The film Library, with a board playing](docs/films.png)
+
+The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+![The Audio page, with an album ready for an SD card](docs/audio.png)
+
+**Version 0.0.6.** Everything has been tested on a computer and on a simulated ESP32-S3, but not on a real board yet. The simulator has no real Wi-Fi, card slot, sound chip or screen, so speed, sound and picture on a real board still need checking. Please report how it runs on yours.
+
+## Contents
+
+- [How small is it?](#how-small-is-it)
+- [Install](#install)
+- [How to use it](#how-to-use-it)
+- [Put it in LCD Wizard](#put-it-in-lcd-wizard)
+- [Films](#films)
+- [Audio](#audio)
+- [Icon packs](#icon-packs)
+- [Use it in other LVGL 9 projects](#use-it-in-other-lvgl-9-projects)
+- [Command line](#command-line)
+- [Warnings](#warnings)
+- [How it works](#how-it-works)
+- [Floorplan](#floorplan)
+- [Problems and fixes](#problems-and-fixes)
+- [For developers](#for-developers)
+
+## How small is it?
+
+The dancing catfish is the example animation. It has detailed shading, 16 drawings, and a transparent background with smooth edges.
+
+| Catfish, 32 colours | Plain spritesheet | GIF of the same frames | .lva |
+| --- | --- | --- | --- |
+| 200x200 | 1.8 MB | 152 KB | 107 KB |
+| 50x50 | 117 KB | 14.6 KB | 9.0 KB |
+
+Flat artwork gets much smaller:
+
+| Flat test drawings | Plain spritesheet | .lva |
+| --- | --- | --- |
+| Wheelbarrow icon, 50x50, 24 frames, 16 colours | 176 KB | 1.3 KB |
+| Digging icon, 50x50, 24 frames, 16 colours | 176 KB | 1.9 KB |
+| Full screen, 240x320, 10 seconds, 64 colours | 21 MB | 66 KB |
+
+"Plain spritesheet" means every pixel of every different frame stored in full: 2 bytes a pixel, or 3 with a transparent background.
+
+Your sizes depend on the artwork. Flat colours and a still background give the smallest files. Shading and texture make them bigger.
+
+Try the example yourself: drop [`examples/catfish.gif`](examples/catfish.gif) into the encoder. The finished `.lva` files are beside it.
+
+## Install
+
+You need Rust 1.88 or newer. You also need FFmpeg for videos, films, cameras and music; GIFs and pictures work without it.
+
+On Ubuntu, check what you already have:
+
+```
+cargo --version
+ffmpeg -version
+```
+
+If FFmpeg is missing:
+
+```
+sudo apt install ffmpeg
+```
+
+If Rust is missing or older than 1.88, install it from [rustup.rs](https://rustup.rs).
+
+Then download and start the encoder:
+
+```
+git clone https://github.com/MindFarter/ESP32_Media_Encoder.git
+cd ESP32_Media_Encoder
+cargo run --release
+```
+
+The first start takes a minute or two while it builds. After that it starts straight away. Your browser opens at `http://localhost:8565`. Press `Ctrl+C` in the terminal to stop it.
+
+If you used this when it was called ESP_Video_Encoder, your films, icons and boards' code are moved over the first time you start it.
+
+Everything runs on your own computer. Nothing is uploaded. Until you add a film or a camera, nothing else on your network can reach it either. See [who can reach the Library](#who-can-reach-the-library).
+
+## How to use it
+
+### 1. Get an animation
+
+You can use any of these:
+
+- **An AI clip.** Ask for flat 2D cartoon style and a *plain bright green background*. Ask for the character to move *on the spot* if you are making an icon. For example: "Flat 2D cartoon worker digging with a shovel, side view, plain bright green background, looping."
+- **Your own drawings.** Draw the frames in Krita, Aseprite, Inkscape or on paper, and save them as `dig_1.png`, `dig_2.png` and so on. Drop them all in together. PNGs with a see-through background work best.
+- **One drawing.** Drop in a single picture and choose a movement, such as Swing for a bell or Spin for a gear.
+- **A GIF.**
+- **A spritesheet.** Drop it in, tick **It is a spritesheet**, and give its columns and rows.
+
+### 2. Choose what you are making
+
+- **Icon** is 10x10 to 50x50 pixels. Simple shapes read well at 10x10. People need at least 20x20, and look best from 32x32.
+- **Full screen** uses the size of the board you pick.
+
+Pick your **Board** so the warnings are right for it. If yours is not listed, choose **Other board** and fill in **Board details**.
+
+### 3. Adjust it
+
+| Setting | What it does |
+| --- | --- |
+| Start at, Length | Uses only part of a longer clip |
+| Frames a second | 12 suits icons and 15 suits full screen. Lower is smaller |
+| Then | Loop, play back and forth, or stop at the end |
+| Colours | 16 suits most icons. Use more if colours look wrong |
+| Background | Removes the background colour, or keeps it |
+| Strength | Raise it if a coloured edge is left. Lower it if parts of the drawing vanish |
+| Only around the outside | Keeps white eyes when the background is white too |
+| Zoom in on the drawing | Fills the icon with the character instead of empty space |
+| Pixel art | Keeps hard pixel edges |
+| Video clean-up | Steadies flicker from video. Set it to 0 for drawings |
+| Compression | **Smallest file** suits nearly everything. **Easiest for the board** makes a larger file that takes less work to play |
+| Crop | Drag a box on the picture to use only that part |
+
+The preview is the real finished file, played at real speed. Click the colour dots to see it on different backgrounds.
+
+### 4. Save it
+
+Give it a name and press **Add to pack**. Or save just that one as an `.lva`, a GIF or a spritesheet.
+
+## Put it in LCD Wizard
+
+You do this once for each project. You never edit the code LCD Wizard writes.
+
+1. In LCD Wizard, place a **Button**, **Panel** or **Container** where the animation should go. In the Inspector, give it a name, such as `Worker`.
+2. Open **File > Project settings > Your own code** and tick **My own code: setup and loop hooks**.
+3. Export your project from LCD Wizard as normal, for Arduino with LVGL 9.
+4. In the encoder, type `Worker` in the **LCD Wizard widget** box beside the animation. To show it in several places, type the names with commas: `Worker, Worker2`.
+5. Press **Export for LCD Wizard**. This saves `my_animations.cpp`.
+6. Put `my_animations.cpp` in the project folder, beside the `.ino` file.
+7. Build and flash as you normally do.
+
+The animation appears in the middle of the widget. Touches pass through it, so a button still works as a button. It rests while its screen is hidden.
+
+**When you export from LCD Wizard again**, unzip it over the same folder. Your `my_animations.cpp` stays.
+
+**When you change an animation**, export `my_animations.cpp` again and replace the old one.
+
+**If your project already has its own `user_loop()`**, open **Export options** and tick **My project already has its own user_loop()**. Then add this line inside yours:
+
+```cpp
+extern void lva_animations(void); lva_animations();
+```
+
+**On ESP-IDF**, rename the file to `my_animations.c` and put it in `main/src/`. Then run `idf.py reconfigure` once.
+
+**If you changed the code prefix** in LCD Wizard, type the same prefix in **Export options**.
+
+LCD Wizard's MicroPython and ESPHome exports do not support your own code, so this does not work with them.
+
+You can also save a **Spritesheet** and add it to LCD Wizard's Assets tab for its Sprite widget. That needs no code, but it needs the Pro plan and uses far more memory. The columns and rows are in the file name.
+
+## Films
+
+A film can play from the board's SD card, or stay on your computer and be streamed over Wi-Fi. The same player does both.
+
+### What you need
+
+- An ESP32-S3 with PSRAM, 2 MB or more, and PSRAM switched on in the board settings.
+- An SD card for films without Wi-Fi, or the board and the computer on the same home network.
+- For sound, an I2S sound chip such as a PCM5102A. Without one, films play silently.
+
+### 1. Add a film
+
+Open the **Films** tab. Set your panel's width and height first, then add a film in any of these ways:
+
+- **Choose a film**, or drop one on the page.
+- Paste **a link that goes straight to a video file**. Press **Look at it** to see its length and size before anything is fetched. Links to pages that show a video do not work.
+- Type **where the film is on this computer**. It is not copied, so this suits big files.
+- **Watch a folder.** New films in it are added by themselves.
+
+Each film is made once to fit your panel, then it is ready for any number of boards. Press **Play here** to watch the finished film in the browser.
+
+| Setting | What it does |
+| --- | --- |
+| A wide film on a tall screen | Lays the film along the screen, so you turn the board on its side |
+| Fill the panel | Cuts off the edges instead of leaving black bars |
+| Quality | **Smaller**, **Balanced** or **Best**. Smaller also gives the board less work |
+| Frames a second | 15 suits most boards |
+
+A two-hour film for a 240-wide panel takes roughly 500 MB to 1 GB on your computer.
+
+### 2. Put the player in LCD Wizard
+
+You do this once for each project.
+
+1. In LCD Wizard, place a **Panel** where films should play, and name it, such as `FilmPanel`. A full-screen panel looks best.
+2. For streaming, add LCD Wizard's own **WiFi Setup** widget. For films on a card, add the SD card under **Hardware > Devices**. You can have both.
+3. Open **File > Project settings > Your own code** and tick **My own code: setup and loop hooks**.
+4. Export the project from LCD Wizard for Arduino with LVGL 9.
+5. In the encoder's **Films** tab, type `FilmPanel` in **LCD Wizard panel to play films in**.
+6. Type your sound chip's **BCLK**, **LRCLK** and **DIN** pins. They can be the same pins LCD Wizard's music player uses. Leave all three empty for no sound.
+7. Press **Export for LCD Wizard**, and put `my_animations.cpp` beside the `.ino`.
+8. Build and flash as you normally do.
+
+The same file holds your icon pack too. You do not need to export again when you add films.
+
+### 3. Play
+
+Your films are listed on the panel. Tap one to play it. Tap the picture for **Pause**, **-10**, **+10**, volume and **Films**.
+
+You can also play from the computer. Boards appear under **Boards playing now**, where you can see the place in the film and how much is loaded ahead. Each film has a button to send it to a board. A film you stop carries on from the same place next time, on the board or in the browser.
+
+LCD Wizard's music and your films share the sound chip. Starting a film stops the music, and starting music stops the film.
+
+### Films from an SD card
+
+1. Format the card as **FAT32**. ESP32 boards cannot read exFAT, which is what most cards over 32 GB come with.
+2. Put the card in your computer. In the **Films** tab, choose it under **SD card**.
+3. Press **SD card** beside a film, or **Copy all films to the card**.
+4. Eject the card and put it in the board.
+
+The films go in a folder called `films`. The board lists them with `SD:` in front of the name, and plays them without Wi-Fi or the computer. Skipping works, and each film carries on where you stopped, which the board notes in `films/places.txt`.
+
+If your computer does not show the card, choose **Another folder** and type where it is. Or press **SD card** with no card in, and the file is saved for you to move yourself.
+
+A film on a card can be up to 1.8 GB. That is over two hours for most films on a small panel.
+
+### Cameras
+
+Open **Add a camera** and give its RTSP or MJPEG address. It appears in the Library and on the boards like a film, but live and without sound. The camera's password stays on your computer.
+
+### Who can reach the Library
+
+When you add your first film or camera, the encoder opens port 8566 to your home network. Boards can get the film list, the films, and orders such as pause. They cannot reach the page, add or delete anything, or see your other files.
+
+Every board needs the code that is written into your `my_animations.cpp`, so do not share that file once it has the film player in it. Films are not encrypted on the way. Use this on a home network, not on public Wi-Fi.
+
+### Your own buttons
+
+If you write your own code, paste this into it and call what you need. The film ids are in the Library's file names.
+
+```cpp
+extern "C" {
+void lvv_player_play(const char *id, uint32_t ms);
+void lvv_player_pause(bool pause);
+void lvv_player_skip(int seconds);
+void lvv_player_volume(int percent);
+void lvv_player_stop(void);
+}
+```
+
+## Audio
+
+LCD Wizard already plays music from an SD card. The **Audio** tab makes files that suit it, whatever you start with: WAV, FLAC, AIFF, ALAC, M4A, OGG, Opus, MP3 and more.
+
+| Kind | What you get | Good for |
+| --- | --- | --- |
+| **MP3** (the default) | 128 to 320 kbps, or variable | Most boards. It needs no extra decoder, and titles, covers and skipping all work |
+| **Lossless (FLAC)** | CD-quality music stays exactly the same, sample for sample, in a smaller file than WAV | Boards with PSRAM and room for an extra decoder |
+| **Interface sound** | A short WAV or MP3 under LCD Wizard's 256 KB limit | Clicks, alarms and alerts |
+
+Good to know:
+
+- Boards play 16-bit stereo. Finer music, such as 24-bit 96 kHz, is brought down to that with care. The page tells you when it does this.
+- **Variable** MP3 uses more data for busy parts and less for quiet ones. It sounds about the same as 320 and is usually smaller. LCD Wizard skips by how far through the file it is, so a skip can land a little off.
+- FLAC adds a decoder to the board, which takes flash and memory. It always plays from the start, and its titles and covers are not shown.
+- MP3s keep their sound untouched, unless you ask for a smaller MP3.
+- Making a FLAC from music that was already compressed cannot bring back what was lost. The page tells you.
+- Covers are made small enough for the board. A `cover.jpg` or `folder.jpg` beside the music is used when a song has none.
+
+### Put music on the board
+
+1. In the **Audio** tab, choose the kind, then add songs or a whole folder.
+2. Put a FAT32 card in your computer, choose it, and press **Copy all music to the card**. It is sorted into `music/Artist/Album`.
+3. In LCD Wizard, add the SD card under **Hardware > Devices**.
+4. Add an **Internet Radio** widget, or use the one you have. In its settings, set **Also plays the MP3 files in** to `/music`.
+5. Only if you made FLAC files, set **File types** to **MP3, WAV, AAC and FLAC**.
+6. To skip inside MP3s, turn on **Shuffle, repeat all and seek**.
+
+LCD Wizard's list holds 256 songs.
+
+### Use an interface sound
+
+1. Set **Kind** to **Interface sound**, add the sound and press **Save**.
+2. In LCD Wizard, open **Assets**, press **Add sound** and choose the file.
+3. Give a button the action **Play audio**, and choose **A sound of the design**.
+4. When you flash the board, upload the filesystem as well, or the sound is silent.
+
+## Icon packs
+
+The pack on the right is saved after every change, so it is still there next time.
+
+To share it, fill in **Pack name**, **Made by** and **Licence**, then press **Save pack**. This makes one zip file with every animation and a moving preview of each. The widget names you typed are saved in it too.
+
+To use someone's pack, press **Open a pack**. Its icons are added to yours. Type a widget name beside the ones you want. The rest are left out of the export and take no space on the board.
+
+Only share artwork you made or have permission to share.
+
+## Use it in other LVGL 9 projects
+
+1. Add animations to the pack.
+2. Open **Export options** and press **Export for other LVGL projects**. This saves `animations.h`.
+3. Copy the files from the [`player`](player) folder into your project, with `animations.h` beside them.
+4. Show an animation:
+
+```c
+#include "animations.h"
+
+lv_obj_t *anim = lv_lva_create(lv_screen_active(), lva_worker, sizeof(lva_worker));
+lv_obj_align(anim, LV_ALIGN_TOP_LEFT, 20, 20);
+
+lv_lva_pause(anim, true);   /* hold it */
+lv_lva_pause(anim, false);  /* carry on */
+lv_lva_restart(anim);       /* from the start */
+```
+
+The player has no other libraries to install. Call it from the same task as LVGL.
+
+## Command line
+
+After building, the program is `target/release/esp32-media-encoder`.
+
+```
+esp32-media-encoder encode dig.mp4 -o dig.lva --size 50x50 --fps 12 --colours 16
+esp32-media-encoder encode bell.png -o bell.lva --size 32x32 --motion swing
+esp32-media-encoder encode frames/*.png -o walk.lva
+esp32-media-encoder encode scene.mp4 -o scene.lva --size 240x320 --fps 15 --seconds 10 --colours 64 --keep-background --fill
+esp32-media-encoder encode big.gif -o big.lva --size 200x200 --colours 32 --fastest
+esp32-media-encoder inspect dig.lva
+esp32-media-encoder export Worker=dig.lva Alarm=bell.lva -o my_animations.cpp
+esp32-media-encoder film holiday.mp4 -o holiday.lvv --size 240x320 --fps 15 --quality balanced
+esp32-media-encoder audio song.wav -o song.flac
+esp32-media-encoder audio song.flac -o song.mp3 --kbps 256
+esp32-media-encoder audio song.flac -o song.mp3 --kbps 0
+esp32-media-encoder audio click.wav -o click_small.wav
+esp32-media-encoder serve --port 9000 --boards-port 9001 --no-open
+```
+
+Add `--help` after any command to see everything it can do.
+
+## Warnings
+
+Warnings tell you what to change. They never stop you from saving.
+
+| Check | Amber | Red |
+| --- | --- | --- |
+| Icon file | Over 4 KB | Over 10 KB |
+| Clip file | Over 200 KB | Over 500 KB |
+| Share of the board's flash | Over 5% | Over 20% |
+| Memory, board without PSRAM | Over 50 KB | Over 110 KB |
+| Memory, board with PSRAM | Over a quarter of it | Over three quarters of it |
+
+There are also warnings when the animation is bigger than the screen, too long, too small to read, or loses colours. The app also estimates how long an ESP32-S3 needs to unpack the busiest frame. It warns you when that is close to the time each frame is shown. The estimate comes from a simulated board, so treat it as a guide.
+
+Films get a warning when busy scenes would take the board longer than each frame lasts.
+
+These limits are starting points and will change after tests on real boards.
+
+## How it works
+
+1. **One colour list.** Each pixel is a small number that points to a colour. Each colour has its own transparency, so edges are smooth.
+2. **Small tiles.** A tile that did not change, or only moved, costs almost nothing.
+3. **Smart guessing.** Each remaining pixel is guessed from its neighbours and the previous frame. Only the surprises take up space, and the guesses improve as the animation plays.
+4. **Only changes are redrawn.** The board sends LVGL just the parts that changed.
+
+There is an older kind of compression too, based on DEFLATE. It takes about a third of the work to play, and sometimes makes the smaller file for tiny flat icons. The encoder tries both and keeps the smaller one.
+
+Each file is decoded again and compared before it is saved. The board also checks a file before playing it.
+
+Films work differently. A film is cut into 16x16 blocks, and each frame sends only the blocks that changed or could not be moved from somewhere else in the last picture. Those are packed together as one small JPEG. In five test films this took 8 to 33% less space than sending every frame as a JPEG, and the board unpacked only about half of the picture each time. The board loads several seconds ahead, plays the sound on time, and shows each picture when the sound reaches it. The details are in [docs/STREAMING.md](docs/STREAMING.md).
+
+The `.lva` file format is written up in [docs/FORMAT.md](docs/FORMAT.md). It was inspired by [RV565](https://github.com/elixpo/rv565), but the two formats are different and no RV565 code is used.
+
+## Floorplan
+
+[![Floorplan of the project](docs/floorplan.png)](docs/floorplan.html)
+
+| Part | Folder | What it does |
+| --- | --- | --- |
+| The screen people use | `app/web` | The page where you add, adjust, preview and export |
+| Local app | `app/src` | Opens files, keeps the pack and the Library, encodes music, copies to SD cards, serves the page, and streams to boards |
+| Animation engine | `engine` | Does the picture work and makes `.lva` files. The smart compression is in `engine/src/smart.rs` |
+| Board player | `player` | Plays `.lva` files and streamed films on the board, in LVGL 9 |
+| Tests | `engine/tests`, `tests` | Check that the board shows exactly what the preview showed |
+
+For the full map you can click through, download [docs/floorplan.html](docs/floorplan.html) and open it in a browser. It was made with the Floorplan plugin for Claude Code.
+
+## Problems and fixes
+
+| Problem | Fix |
+| --- | --- |
+| "Videos need FFmpeg" | Run `sudo apt install ffmpeg`, then try again |
+| "Port 8565 is busy" | The encoder may already be open at `http://localhost:8565`. Or start it with `cargo run --release -- serve --port 8600` |
+| Parts of the drawing vanish | Lower **Strength**, or tick **Only around the outside** |
+| A green edge is left | Raise **Strength** |
+| Colours look wrong | Choose more **Colours** |
+| Error: `ui_Worker` was not declared | The widget name does not match. Check it in LCD Wizard's Inspector, then export again |
+| Error: multiple definition of `user_loop` | Tick **My project already has its own user_loop()** in **Export options** |
+| It builds, but nothing shows | Check that **My own code: setup and loop hooks** is ticked in LCD Wizard, then export the project again |
+| It plays slowly or jerks | Choose **Compression: Easiest for the board**, or fewer **Frames a second** |
+| The board says "Looking for ESP32_Media_Encoder" | Check that both are on the same network and the encoder is running. On Ubuntu, let boards through the firewall: `sudo ufw allow 8566`. If it still fails, type this computer's address under **If the board cannot find this computer** and export again |
+| The board says "This board is not known" | Its file came from another computer or an older Library. Export `my_animations.cpp` again |
+| "No films for this size of panel yet" | The films were made for a bigger panel. Add them again with this panel's size |
+| A film stutters | Choose **Smaller** quality, fewer **Frames a second**, or a smaller panel |
+| A film stops to load | The Wi-Fi is too slow where the board is. Move it closer, or choose **Smaller** quality |
+| No sound | Check the three pins, then export again |
+| The card's films are not listed | Check that the card is FAT32 and the films are in a folder called `films`. Films made for a bigger panel are left out |
+| "That film on the SD card is damaged" | Copy it again, and eject the card before you take it out |
+| A FLAC does not play | Set **File types** to **MP3, WAV, AAC and FLAC** in the radio widget. The board needs PSRAM |
+| A large animation does not show | The board ran out of memory. Use a smaller size |
+
+## For developers
+
+```
+cargo test
+```
+
+This needs a C compiler (`gcc`). It checks the encoder, then compiles the board player with memory checking on. It compares every frame, and feeds the player thousands of damaged files.
+
+To test the exported file in real LVGL, download LVGL 9, run `cargo build --release`, make three animations and run:
+
+```
+tests/lvgl/run.sh /path/to/lvgl worker_50x50.lva bell.lva scene_240x320.lva
+```
+
+Use full paths for the three files.
+
+To test the Library, music, card copying, and what a home network can reach:
+
+```
+tests/library.py
+```
+
+It needs FFmpeg and `cargo build --release`, and makes its own test video. You can give it one of yours instead, with sound and 30 seconds or longer.
+
+`tests/board/run.sh` builds the film player as real ESP32-S3 firmware and plays films on a simulated board, from a card and over the network, with the card pulled out, dropped connections, a slow network and damaged data. The notes at the top of the file say what it needs.
+
+ [CLAUDE.md](CLAUDE.md) has the rules to keep when changing the code.
+
+The `engine` folder uses no files or network, so it is meant to be compiled for a web page too. That has not been tested yet.
+
+**Planned for later:** larger screens, subtitles, and sound from cameras.
+
+## Licence
+
+MIT, (c) 2026 [MindFarter](https://github.com/MindFarter). See [LICENSE](LICENSE).
