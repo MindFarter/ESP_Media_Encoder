@@ -89,7 +89,7 @@ Measured at the board's USB-C plug with a Hidance HDC-085C USB-C multimeter. Thi
 | Film from the SD card | 5.06 V | 0.25 A | 1.26 W |
 | Film over Wi-Fi | 5.06 V | 0.25 A | 1.26 W |
 
-The Wi-Fi reading stayed steady over more than 10 minutes, and was the same from a battery pack. A USB meter does not show very short peaks, so allow some room: a 5 V supply of 500 mA or more. An amplifier or speakers need extra.
+The Wi-Fi reading stayed steady over more than 10 minutes, and was the same from a battery pack. A USB meter does not show very short peaks, so allow some room: a 5 V supply of 500 mA or more. The DAC was plugged into the back of a HiFi amplifier during these tests. That takes no extra power from the board, because the HiFi has its own.
 
 ### The evidence
 
