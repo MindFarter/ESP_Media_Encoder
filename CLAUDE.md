@@ -40,17 +40,24 @@ Turns short 2D animations into `.lva` files for LVGL 9 on ESP32 boards. Made for
 - A whole LCD Wizard export (Music2UI, ESP32-S3, SD card on the screen's wires, PCM5102A) was compiled and linked with `my_animations.cpp`, using Arduino core 3.3.11, LVGL 9.4.0 and ESP8266Audio 2.4.1. It was not run on a board.
 - v0.0.6: `my_animations.cpp` with the film player compiles without warnings for the ESP32-S3, as C++ and as C, using Arduino core 3.3.12 and LVGL 9.4.0. `tests/board/run.sh` was not run for this version.
 
+## Tested on a real board
+
+`VideoTestUI/` is a ready-made firmware that tests animations, sounds, card films and streaming. On 28 December 2026 all 13 tests passed on a Waveshare ESP32-S3-Pico (2 MB PSRAM) with a 2" 240x320 touch LCD, its SD slot on the screen's wires, and a PCM5102A. The log is `VideoTestUI/TEST_RESULTS.txt`.
+
+- Its `my_animations.cpp` has the v0.0.5 film player with extra buttons (Back, a line to tap to jump, volume) and `test_` functions at the end. Those buttons are not in `player/lvv_player.c` yet. Exporting over that file loses both.
+- Card film: 14 pictures a second, none skipped, board 88% busy. Wi-Fi film: 11 pictures a second, 3 skipped, board 13% busy.
+- The compiled `.bin` holds the Library's code. Never commit it.
+
 ## Not tested yet
 
-- A real board: speed, memory and how it looks.
+- Other boards and screens.
 - The v0.0.6 player fixes: a full 320x480 film on a board with 2 MB of PSRAM, a card film while the computer goes to sleep, and pulling the card out while its films are being listed.
 - Whether Finalize includes `my_animations.cpp`.
 - ESP-IDF projects, Windows and macOS.
 - The engine compiled for a web page.
-- Films on a real board: Wi-Fi speed, PSRAM speed, picture speed, and whether 15 frames a second holds.
-- The I2S output. It compiles, but the simulator has no sound chip. Try music, then a film, then music.
-- A real SD card: its speed on wires shared with the screen, and pulling it out. The simulator uses a FAT disk in flash.
+- How the sound is through speakers. The real board sent it to the PCM5102A in time, but nobody has judged it by ear. Music again after a film is not tested either.
+- Pulling a real SD card out during a film. The simulator uses a FAT disk in flash.
 - Cards on boards that use SD_MMC. They are looked for at `/sdcard`.
-- Music on a board. It was played through ESP8266Audio 2.4.1, the library LCD Wizard uses, but on a computer.
+- Music in LCD Wizard's own player on a board. VideoTestUI plays short MP3 and FLAC clips with ESP8266Audio 2.4.1, the same library.
 - RTSP cameras. MJPEG was tested with a pretend camera.
 - The speed estimate. The instruction counts are from a simulated ESP32-S3, and 1.4 clock ticks for each instruction is a guess.
