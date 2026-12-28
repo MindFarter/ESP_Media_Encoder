@@ -76,13 +76,29 @@ This is a working project. On 28 December 2026, every test passed on this hardwa
 
 The 13 tests were run with the film player from v0.0.5, with extra buttons. Version 0.0.6 is now running with a real board too.
 
-**The evidence:** [the full monitor output from the board](VideoTestUI/TEST_RESULTS.txt).
+### A full film over Wi-Fi
+
+A 28-minute film was streamed to the same board over Wi-Fi, with the board running from a battery pack. The sound was crisp and clear, and stayed perfectly in sync with the picture for the full 28 minutes. Very dark scenes can look slightly blocky.
+
+### Power
+
+Measured at the board's USB-C plug with a Hidance HDC-085C USB-C multimeter. This is the whole setup: board, screen, SD card and DAC. These are the highest readings seen.
+
+| Playing | Volts | Amps | Watts |
+| --- | --- | --- | --- |
+| Film from the SD card | 5.06 V | 0.25 A | 1.26 W |
+| Film over Wi-Fi | 5.06 V | 0.25 A | 1.26 W |
+
+The Wi-Fi reading stayed steady over more than 10 minutes, and was the same from a battery pack. A USB meter does not show very short peaks, so allow some room: a 5 V supply of 500 mA or more. An amplifier or speakers need extra.
+
+### The evidence
+
+**The log:** [the full monitor output from the board](VideoTestUI/TEST_RESULTS.txt).
 
 **Try it on yours:** [VideoTestUI](VideoTestUI/README.md) is the firmware that ran these tests. It is ready to compile, with nothing to design.
 
 What this does not show yet:
 
-- The sound tests check that the sound reached the DAC in time. How it sounds through speakers has not been judged yet.
 - Cameras, and other boards and screens, have not been tested. Please report how it runs on yours.
 
 ## How small is it?
