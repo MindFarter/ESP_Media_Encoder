@@ -1,4 +1,4 @@
-# ESP32_Media_Encoder
+# ESP32_Media_Encoder    [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/MindFarter/Vundu_Transfer)
 
 Three tools in one, for ESP32 screens:
 
