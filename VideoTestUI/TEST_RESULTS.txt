@@ -1,0 +1,57 @@
+VideoTestUI v4: test on a real board, 28 December 2026
+
+Board:  Waveshare ESP32-S3-Pico (16 MB flash, 2 MB PSRAM)
+Screen: Waveshare 2" capacitive touch LCD, 240x320, with its own SD card slot
+Sound:  PCM5102A I2S DAC
+
+This is the serial monitor's output, from start-up to the results.
+Only the board's home network address has been removed.
+
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x2b (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037acc2
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x10cc
+load:0x403c8700,len:0xc2c
+load:0x403cb700,len:0x30b0
+entry 0x403c88b8
+VideoTestUI starting
+[card] before the screen starts, it said 01 (01 is right)
+touch: CST816S answering at 0x15
+[card] card 20 MHz, screen 40 MHz, push 2: 12 of 12 good
+[card] Working: card 20 MHz, screen 40 MHz, 29820 MB
+[card] at start-up, ready: a file written, read back and deleted
+[card] in at start-up: mounted
+Ready
+Wi-Fi: joined, address [removed]
+TEST Board | PASS | ESP32-S3, 16 MB flash, 2048 KB PSRAM. Free: 86 KB inside, 1859 KB PSRAM
+TEST SD card | PASS | Copied and checked. Reads 1465 KB a second. Films need about 130. Working: card 20 MHz, screen 40 MHz, 29820 MB
+TEST Icons | PASS | 11 of 11 playing, screen drawn 52 times a second, board 49% busy, 26 KB inside left
+TEST Large animation | PASS | 1 of 1 playing. Unpacks in 10 ms, worst 41 ms (it has 83). The picture changed 3 times a second, longest pause 85 ms
+TEST Full screen animation | PASS | 1 of 1 playing. Unpacks in 11 ms, worst 36 ms (it has 125). The picture changed 8 times a second, longest pause 120 ms
+TEST Button click | PASS | 3970 samples at 22050 Hz
+TEST MP3 256 | PASS | 48000 Hz, played 5.9 s, 1 gaps
+TEST MP3 variable | PASS | 48000 Hz, played 5.9 s, 1 gaps
+TEST FLAC lossless | PASS | 48000 Hz, played 5.9 s, 1 gaps
+TEST Film from SD card | PASS | SD: Big Buck Bunny test: 14 pictures a second, 0 skipped, sound on, 7.3 s in hand, 88% busy
+TEST Music, then film | PASS | The music stopped, and the film took over the sound chip
+TEST Pause and skip | PASS | Paused, skipped 15 seconds on, and carried on playing
+TEST Film over Wi-Fi | PASS | TROLL BRIDGE  The Moving Picture: 11 pictures a second, 3 skipped, sound on, 18.9 s in hand, 13% busy, Wi-Fi -68 dBm
+
+===== VideoTestUI v4: copy from here =====
+Board | PASS | ESP32-S3, 16 MB flash, 2048 KB PSRAM. Free: 86 KB inside, 1859 KB PSRAM
+SD card | PASS | Copied and checked. Reads 1465 KB a second. Films need about 130. Working: card 20 MHz, screen 40 MHz, 29820 MB
+Icons | PASS | 11 of 11 playing, screen drawn 52 times a second, board 49% busy, 26 KB inside left
+Large animation | PASS | 1 of 1 playing. Unpacks in 10 ms, worst 41 ms (it has 83). The picture changed 3 times a second, longest pause 85 ms
+Full screen animation | PASS | 1 of 1 playing. Unpacks in 11 ms, worst 36 ms (it has 125). The picture changed 8 times a second, longest pause 120 ms
+Button click | PASS | 3970 samples at 22050 Hz
+MP3 256 | PASS | 48000 Hz, played 5.9 s, 1 gaps
+MP3 variable | PASS | 48000 Hz, played 5.9 s, 1 gaps
+FLAC lossless | PASS | 48000 Hz, played 5.9 s, 1 gaps
+Film from SD card | PASS | SD: Big Buck Bunny test: 14 pictures a second, 0 skipped, sound on, 7.3 s in hand, 88% busy
+Music, then film | PASS | The music stopped, and the film took over the sound chip
+Pause and skip | PASS | Paused, skipped 15 seconds on, and carried on playing
+Film over Wi-Fi | PASS | TROLL BRIDGE  The Moving Picture: 11 pictures a second, 3 skipped, sound on, 18.9 s in hand, 13% busy, Wi-Fi -68 dBm
+===== to here =====

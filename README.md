@@ -1,4 +1,4 @@
-# ESP32_Media_Encoder    [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/MindFarter/Vundu_Transfer)
+# ESP32_Media_Encoder    [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/MindFarter/ESP_Media_Encoder)
 
 Three tools in one, for ESP32 screens:
 
@@ -27,10 +27,11 @@ The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](h
 
 ![The Audio page, with an album ready for an SD card](docs/audio.png)
 
-**Version 0.0.6.** This version has been tested on a computer, but its film player fixes have not been tested on a simulated ESP32-S3 or a real board yet. Earlier versions were tested on a simulator, which has no real Wi-Fi, card slot, sound chip or screen. Speed, sound and picture on a real board still need checking. Please report how it runs on yours.
+**Version 0.0.6. It works on a real ESP32-S3.** Animations, sounds, films from an SD card and films over Wi-Fi all passed on a real board: 13 tests out of 13. See [Tested on a real board](#tested-on-a-real-board), and [test your own board](VideoTestUI/README.md) before you build anything.
 
 ## Contents
 
+- [Tested on a real board](#tested-on-a-real-board)
 - [How small is it?](#how-small-is-it)
 - [Install](#install)
 - [How to use it](#how-to-use-it)
@@ -45,6 +46,44 @@ The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](h
 - [Floorplan](#floorplan)
 - [Problems and fixes](#problems-and-fixes)
 - [For developers](#for-developers)
+
+## Tested on a real board
+
+This is a working project. On 28 December 2026, every test passed on this hardware:
+
+| Part | Used in the test |
+| --- | --- |
+| Board | Waveshare ESP32-S3-Pico, 16 MB flash, 2 MB PSRAM |
+| Screen | Waveshare 2" capacitive touch LCD, 240x320, used on its side |
+| SD card | 32 GB, in the screen's own slot, sharing its wires with the screen |
+| Sound | PCM5102A I2S DAC |
+
+| Test | Result | What the board measured |
+| --- | --- | --- |
+| Board | ✅ Pass | 86 KB of internal memory and 1859 KB of PSRAM free |
+| SD card | ✅ Pass | A file copied and checked. Reads 1465 KB a second; films need about 130 |
+| Icons | ✅ Pass | 11 animated icons at once, screen drawn 52 times a second, board 49% busy |
+| Large animation, 200x200 | ✅ Pass | Each picture unpacks in 10 ms, 41 ms at worst. It has 83 ms |
+| Full-screen animation, 320x240 | ✅ Pass | Each picture unpacks in 11 ms, 36 ms at worst. It has 125 ms |
+| Button click | ✅ Pass | 22050 Hz |
+| MP3, 256 kbps | ✅ Pass | 48000 Hz, 1 gap in 5.9 seconds |
+| MP3, variable | ✅ Pass | 48000 Hz, 1 gap in 5.9 seconds |
+| FLAC, lossless | ✅ Pass | 48000 Hz, 1 gap in 5.9 seconds |
+| Film from the SD card | ✅ Pass | 14 pictures a second with sound, 0 skipped, board 88% busy |
+| Music, then a film | ✅ Pass | The music stopped and the film took over the sound chip |
+| Pause and skip | ✅ Pass | Paused, skipped 15 seconds, carried on playing |
+| Film over Wi-Fi | ✅ Pass | 11 pictures a second with sound, 3 skipped, 18.9 seconds loaded ahead, board 13% busy |
+
+The 13 tests were run with the film player from v0.0.5, with extra buttons. Version 0.0.6 is now running with a real board too.
+
+**The evidence:** [the full monitor output from the board](VideoTestUI/TEST_RESULTS.txt).
+
+**Try it on yours:** [VideoTestUI](VideoTestUI/README.md) is the firmware that ran these tests. It is ready to compile, with nothing to design.
+
+What this does not show yet:
+
+- The sound tests check that the sound reached the DAC in time. How it sounds through speakers has not been judged yet.
+- Cameras, and other boards and screens, have not been tested. Please report how it runs on yours.
 
 ## How small is it?
 
