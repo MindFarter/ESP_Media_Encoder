@@ -36,6 +36,7 @@ The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](h
 - [Install](#install)
 - [How to use it](#how-to-use-it)
 - [Put it in LCD Wizard](#put-it-in-lcd-wizard)
+- [Compile, flash and monitor with Vundu_Lab](#compile-flash-and-monitor-with-vundu_lab)
 - [Films](#films)
 - [Audio](#audio)
 - [Icon packs](#icon-packs)
@@ -212,7 +213,7 @@ You do this once for each project. You never edit the code LCD Wizard writes.
 4. In the encoder, type `Worker` in the **LCD Wizard widget** box beside the animation. To show it in several places, type the names with commas: `Worker, Worker2`.
 5. Press **Export for LCD Wizard**. This saves `my_animations.cpp`.
 6. Put `my_animations.cpp` in the project folder, beside the `.ino` file.
-7. Build and flash as you normally do.
+7. Build and flash as you normally do, or [with Vundu_Lab](#compile-flash-and-monitor-with-vundu_lab).
 
 The animation appears in the middle of the widget. Touches pass through it, so a button still works as a button. It rests while its screen is hidden.
 
@@ -233,6 +234,16 @@ extern void lva_animations(void); lva_animations();
 LCD Wizard's MicroPython and ESPHome exports do not support your own code, so this does not work with them.
 
 You can also save a **Spritesheet** and add it to LCD Wizard's Assets tab for its Sprite widget. That needs no code, but it needs the Pro plan and uses far more memory. The columns and rows are in the file name.
+
+## Compile, flash and monitor with Vundu_Lab
+
+[**Vundu_Lab**](https://vundu.dev/project/Vundu_lab) takes your project from a folder to a running board, all in one window. It is free and open source, and made by the same author as this encoder. It works with LCD Wizard exports, PlatformIO projects and Arduino sketches.
+
+1. Open your project's folder in the **Compile** tab. For [VideoTestUI](VideoTestUI/README.md), choose **PlatformIO**.
+2. Press **Compile**, then **Send to Flash**, and flash your board.
+3. Open the **Monitor** tab to see what the board says. The test results in this README come from the board's serial monitor.
+
+Get it from [vundu.dev/project/Vundu_lab](https://vundu.dev/project/Vundu_lab).
 
 ## Films
 
@@ -275,7 +286,7 @@ You do this once for each project.
 5. In the encoder's **Films** tab, type `FilmPanel` in **LCD Wizard panel to play films in**.
 6. Type your sound chip's **BCLK**, **LRCLK** and **DIN** pins. They can be the same pins LCD Wizard's music player uses. Leave all three empty for no sound.
 7. Press **Export for LCD Wizard**, and put `my_animations.cpp` beside the `.ino`.
-8. Build and flash as you normally do.
+8. Build and flash as you normally do, or [with Vundu_Lab](#compile-flash-and-monitor-with-vundu_lab).
 
 The same file holds your icon pack too. You do not need to export again when you add films.
 

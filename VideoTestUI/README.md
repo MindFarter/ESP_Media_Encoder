@@ -42,7 +42,7 @@ This firmware is made for exactly these parts. For another screen or other pins,
 ## Use it
 
 1. Compile and flash this folder with either of these:
-   - **Vundu_Lab:** open the folder in the **Compile** tab, choose **PlatformIO**, press **Compile**, then **Send to Flash**.
+   - **[Vundu_Lab](https://vundu.dev/project/Vundu_lab):** open the folder in the **Compile** tab, choose **PlatformIO**, press **Compile**, then **Send to Flash**.
    - **PlatformIO:** open a terminal in this folder and run `pio run -t upload`.
 2. Unplug the board's USB cable, wait a few seconds, and plug it in again. This gives the SD card a clean start.
 3. Tap **Set up Wi-Fi** at the top of the screen. Type the password on your phone or on the board.
