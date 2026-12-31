@@ -56,7 +56,8 @@ Turns short 2D animations into `.lva` files for LVGL 9 on ESP32 boards. Made for
 - Card film (320x176): 14 pictures a second, none skipped, board 91% busy. Wi-Fi film (240x96, enlarged): 15 pictures a second, 9 skipped, board 74% busy. "Busy" is LVGL's core, and includes waiting for the wires the card and screen share.
 - v0.1.1, for each picture of the 320x176 card film: unpack 30 ms, copy 10, draw 26, send 30. That is 14 pictures a second. v0.1.0 took 51, 11, 37 and 30. LVGL's core does the last three, and is now what holds films back.
 - v0.1.1, 320x240 over Wi-Fi: 9 pictures a second, 13 skipped. v0.1.0: 7 and 62.
-- Streamed with v0.0.8 at 320 pixels wide: 15 pictures a second, 7 skipped, 4.9 s ahead, 91% busy, and still good after 45 minutes.
+- Streamed with v0.0.8 at 320 pixels wide: 15 pictures a second, 7 skipped, 4.9 s ahead, 91% busy.
+- A whole film of 1 hour 37 minutes was streamed over Wi-Fi without a problem (31 December 2026).
 - Writing to the card fails now and then on this board. v0.0.8 gave up after one failed write. Anything that writes to a card must try again and read it back.
 - PlatformIO does not notice when a file in `VideoTestUI/media` changes. Delete `media*.o` in `.pio`, or the old one stays in the firmware.
 - The compiled `.bin` holds the Library's code. Never commit it.

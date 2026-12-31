@@ -78,7 +78,7 @@ This is a working project. Version 0.1.1 was tested on this hardware on 31 Decem
 | Pause and skip | ✅ Pass | Paused, skipped 15 seconds, carried on playing |
 | Film over Wi-Fi, 320x240 | ⚠️ Check | It plays with sound, 4.9 seconds loaded ahead, but at 9 pictures a second with 13 skipped. The test allows 9 skipped |
 
-A film that fills all 320x240 pixels is the most this board can be asked for. A wide film is easier, because it has fewer pixels: with v0.0.8, one of 320x128 ran at 15 pictures a second, and was still playing well after 45 minutes with steady power.
+A film that fills all 320x240 pixels is the most this board can be asked for. A wide film is easier, because it has fewer pixels: with v0.0.8, one of 320x128 ran at 15 pictures a second.
 
 All 13 tests passed with v0.0.7, when the film over Wi-Fi was a smaller one: [watch those results on the board](VideoTestUI/photos/results.mp4), or read [that log](VideoTestUI/TEST_RESULTS_v0.0.7.txt).
 
@@ -86,7 +86,9 @@ All 13 tests passed with v0.0.7, when the film over Wi-Fi was a smaller one: [wa
 
 ### A full film over Wi-Fi
 
-A 28-minute film was streamed to the same board over Wi-Fi, with the board running from a battery pack. The sound was crisp and clear, and stayed perfectly in sync with the picture for the full 28 minutes. Very dark scenes looked slightly blocky. Newer versions improve this: [encode the film again](#dark-and-smooth-scenes) to see it.
+**A whole film of 1 hour 37 minutes was streamed to the same board over Wi-Fi, from start to finish, without a problem.**
+
+Before that, a 28-minute film was streamed with an older version, with the board running from a battery pack. The sound was crisp and clear, and stayed perfectly in sync with the picture for the full 28 minutes. Very dark scenes looked slightly blocky. Newer versions improve this: [encode the film again](#dark-and-smooth-scenes) to see it.
 
 ### Power
 
