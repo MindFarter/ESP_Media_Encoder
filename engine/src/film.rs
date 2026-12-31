@@ -11,6 +11,10 @@ pub const BLOCK: usize = 16;
 /// Furthest a block may have moved since the last frame, in pixels.
 pub const REACH: i32 = 15;
 pub const MAX_SIDE: usize = 1024;
+/// Blocks below this brightness count as dark.
+const DARK: f32 = 48.0;
+/// Blocks whose pixels differ less than this from their average count as smooth.
+const SMOOTH: f32 = 10.0;
 /// Biggest record a player has to accept.
 pub const MAX_RECORD: usize = 1 << 18;
 /// Sound samples in one record: 32 ms at 32 kHz.
@@ -30,8 +34,8 @@ impl Quality {
     fn numbers(self) -> (u32, f32) {
         match self {
             Quality::Small => (45, 30.0),
-            Quality::Balanced => (60, 20.0),
-            Quality::Best => (75, 10.0),
+            Quality::Balanced => (75, 12.0),
+            Quality::Best => (85, 8.0),
         }
     }
 }
@@ -112,14 +116,13 @@ pub struct Work {
 
 impl Work {
     /// Rough time an ESP32-S3 needs for this frame, in milliseconds.
-    /// Counted on a simulated ESP32-S3, allowing 1.4 clock ticks for each instruction at 240 MHz,
-    /// plus an allowance for slow PSRAM. Not yet checked on a real board.
+    /// From a real Waveshare ESP32-S3-Pico: v0.1.0 took 0.31 ms for each block that was sent. v0.1.1 should be faster, but has not been timed yet.
     pub fn board_ms(&self) -> f32 {
         self.sent as f32 * SENT_MS + self.moved as f32 * MOVED_MS
     }
 }
-pub const SENT_MS: f32 = 0.16;
-pub const MOVED_MS: f32 = 0.035;
+pub const SENT_MS: f32 = 0.25;
+pub const MOVED_MS: f32 = 0.055;
 
 /// What the board is showing, in full size brightness and colour.
 struct Shown {
@@ -211,6 +214,54 @@ impl Encoder {
         sum as f32 <= limit * 64.0
     }
 
+    /// How far the light and colour of small patches are off, as a mean square. Film grain evens out within a patch, so only real changes count.
+    fn drift(&self, f: &Yuv, p: Place) -> f32 {
+        let mut sum = 0f32;
+        for patch in 0..16 {
+            let (x, y) = (p.x + patch % 4 * 4, p.y + patch / 4 * 4);
+            let mut off = 0i32;
+            for r in 0..4 {
+                let at = (y + r) * self.w + x;
+                off += f.y[at..at + 4].iter().zip(&self.shown.y[at..at + 4]).map(|(a, b)| *a as i32 - *b as i32).sum::<i32>();
+            }
+            sum += (off * off) as f32 / 4096.0;
+        }
+        for patch in 0..4 {
+            let (x, y) = (p.x / 2 + patch % 2 * 4, p.y / 2 + patch / 2 * 4);
+            let (mut u, mut v) = (0i32, 0i32);
+            for i in 0..16 {
+                let (n, o) = ((y + i / 4) * self.w / 2 + x + i % 4, (y + i / 4) * 2 * self.w + (x + i % 4) * 2);
+                u += f.u[n] as i32 - self.shown.u[o] as i32;
+                v += f.v[n] as i32 - self.shown.v[o] as i32;
+            }
+            sum += (u * u + v * v) as f32 / 1024.0;
+        }
+        sum
+    }
+
+    /// How far off a block is now, and how far off it would be if it were sent again. Brightness and colour together.
+    fn gain(&self, f: &Yuv, p: Place, fine: bool) -> (i32, i32) {
+        let mut scan = jpeg::Scan::new(&self.tables);
+        let (mut now, mut then) = (0, 0);
+        for k in 0..6 {
+            // Four blocks of brightness, then one for each colour, which is kept at full size in `shown`.
+            let (part, new, old, w, x, y) = match k {
+                4 => (1, f.u, &self.shown.u, self.w / 2, p.x / 2, p.y / 2),
+                5 => (2, f.v, &self.shown.v, self.w / 2, p.x / 2, p.y / 2),
+                _ => (0, f.y, &self.shown.y, self.w, p.x + k % 2 * 8, p.y + k / 2 * 8),
+            };
+            let (step, much) = if part > 0 { (2, 4) } else { (1, 1) };
+            let want: [u8; 64] = std::array::from_fn(|i| new[(y + i / 8) * w + x + i % 8]);
+            let sent = scan.block(part, &want, fine);
+            for i in 0..64 {
+                let have = old[(y + i / 8) * step * self.w + (x + i % 8) * step];
+                now += (have as i32 - want[i] as i32).pow(2) * much;
+                then += (sent[i] as i32 - want[i] as i32).pow(2) * much;
+            }
+        }
+        (now, then)
+    }
+
     /// Looks near likely places first, then in shrinking steps around the best one.
     fn search(&self, f: &Yuv, p: Place, guesses: &[(i32, i32)]) -> (i32, i32) {
         let mut best = ((0, 0), self.gap(f, p, (0, 0), f32::INFINITY));
@@ -241,16 +292,38 @@ impl Encoder {
         // When the board is falling behind, let more small changes go by.
         let relax = 1.0 + (self.owed / 60.0).clamp(0.0, 3.0);
 
+        // How bright each block is, and how much its pixels differ from that.
+        let look: Vec<(f32, f32)> = (0..cols * rows).map(|i| {
+            let p = place(i);
+            let (mut sum, mut squares) = (0u32, 0u32);
+            for r in 0..BLOCK {
+                for v in &f.y[(p.y + r) * self.w + p.x..][..BLOCK] {
+                    sum += *v as u32;
+                    squares += *v as u32 * *v as u32;
+                }
+            }
+            let light = sum as f32 / 256.0;
+            (light, (squares as f32 / 256.0 - light * light).max(0.0).sqrt())
+        }).collect();
+        // Squares show in the dark and on smooth things such as clouds, sky and sand. Leaves and grass hide them.
+        let fine = |i: usize| look[i].0 < DARK || look[i].1 < SMOOTH;
+
         let mut modes = vec![2u8; cols * rows];
         let mut vectors = vec![(0, 0); cols * rows];
         if !full {
             for i in 0..cols * rows {
                 let p = place(i);
-                let light = (0..BLOCK).map(|r| f.y[(p.y + r) * self.w + p.x..][..BLOCK].iter().map(|v| *v as u32).sum::<u32>()).sum::<u32>() as f32 / 256.0;
-                // Eyes notice small changes in the dark, so be stricter there.
-                let limit = self.limit * relax * (light / 50.0).clamp(0.2, 1.0);
+                let (light, rough) = look[i];
+                // Eyes notice small changes in the dark and on smooth things, so be stricter there.
+                let limit = self.limit * relax * (light / 50.0).clamp(0.2, 1.0) * (rough / SMOOTH).clamp(0.4, 1.0);
                 if self.looks_same(f, p, (0, 0), limit) {
-                    modes[i] = 0;
+                    // While the board has time to spare, a block is also sent again for a small difference,
+                    // but only when that brings it closer.
+                    let strict = (light * 0.01).clamp(0.15, 0.6) * relax * self.limit / 12.0;
+                    let better = || { let (now, then) = self.gain(f, p, fine(i)); then * 10 <= now * 7 };
+                    if relax > 1.5 || self.drift(f, p) < strict || !better() {
+                        modes[i] = 0;
+                    }
                     continue;
                 }
                 let near = |ok: bool, j: usize| if ok { vectors[j] } else { (0, 0) };
@@ -291,13 +364,13 @@ impl Encoder {
                 let grab = |plane: &[u8], w: usize, x: usize, y: usize| -> [u8; 64] { std::array::from_fn(|k| plane[(y + k / 8) * w + x + k % 8]) };
                 for k in 0..4 {
                     let (x, y) = (p.x + k % 2 * 8, p.y + k / 2 * 8);
-                    let back = scan.block(0, &grab(f.y, self.w, x, y));
+                    let back = scan.block(0, &grab(f.y, self.w, x, y), fine(i));
                     for r in 0..8 {
                         next.y[(y + r) * self.w + x..][..8].copy_from_slice(&back[r * 8..r * 8 + 8]);
                     }
                 }
                 for (c, plane) in [(1, f.u), (2, f.v)] {
-                    let back = scan.block(c, &grab(plane, self.w / 2, p.x / 2, p.y / 2));
+                    let back = scan.block(c, &grab(plane, self.w / 2, p.x / 2, p.y / 2), fine(i));
                     let to = if c == 1 { &mut next.u } else { &mut next.v };
                     for r in 0..BLOCK {
                         for x in 0..BLOCK {
@@ -437,6 +510,37 @@ mod tests {
         assert!(total.moved > total.sent, "{total:?}");
     }
 
+    #[test]
+    fn smooth_things_that_move_stay_smooth() {
+        // Soft shapes drifting in the wind, like sand or clouds. Each block must follow, or it stands out as a square.
+        let (w, h) = (64, 64);
+        let mut e = Encoder::new(w, h, 66.0, Quality::Balanced);
+        for t in 0..60 {
+            let at = |i: usize| 170.0 + 6.0 * ((i % w) as f32 * 0.09 + t as f32 * 0.13).sin() * ((i / w) as f32 * 0.07).cos();
+            let y: Vec<u8> = (0..w * h).map(|i| at(i).round() as u8).collect();
+            let grey = vec![128u8; w * h / 4];
+            e.frame(&Yuv { y: &y, u: &grey, v: &grey }, t == 0);
+            for b in 0..16 {
+                let off = (0..256).map(|i| { let at = (b / 4 * 16 + i / 16) * w + b % 4 * 16 + i % 16; e.shown.y[at] as f32 - y[at] as f32 }).sum::<f32>() / 256.0;
+                assert!(off.abs() < 1.3, "picture {t}, block {b}: {off}");
+            }
+        }
+    }
+    #[test]
+    fn dark_scenes_keep_up_and_match_their_neighbours() {
+        // A dark wall that slowly changes brightness and colour. Every block must follow, and none may stand out.
+        let (w, h) = (64, 64);
+        let mut e = Encoder::new(w, h, 66.0, Quality::Balanced);
+        for t in 0..60 {
+            let y: Vec<u8> = (0..w * h).map(|i| (12 + (i % w + i / w * 2) / 32 + t / 12) as u8).collect();
+            let (u, v) = (vec![(124 + t / 15) as u8; w * h / 4], vec![(133 - t / 15) as u8; w * h / 4]);
+            e.frame(&Yuv { y: &y, u: &u, v: &v }, t == 0);
+            for b in 0..16 {
+                let off = |plane: &[u8], want: &dyn Fn(usize) -> f32| (0..256).map(|i| { let at = (b / 4 * 16 + i / 16) * w + b % 4 * 16 + i % 16; plane[at] as f32 - want(at) }).sum::<f32>() / 256.0;
+                assert!(off(&e.shown.y, &|i| y[i] as f32).abs() < 0.8 && off(&e.shown.u, &|_| u[0] as f32).abs() < 0.8 && off(&e.shown.v, &|_| v[0] as f32).abs() < 0.8, "picture {t}, block {b}");
+            }
+        }
+    }
     #[test]
     fn a_still_picture_costs_almost_nothing() {
         let data = scene(320, 176, 0);

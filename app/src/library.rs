@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Boards keep their place in a file as a signed 32-bit number, less some room to spare.
 const CARD_FILM_MOST: u64 = 0x7000_0000;
-const VIDEOS: [&str; 12] = ["mp4", "mkv", "mov", "webm", "avi", "m4v", "mpg", "mpeg", "ts", "wmv", "flv", "ogv"];
+const VIDEOS: [&str; 13] = ["vav", "mp4", "mkv", "mov", "webm", "avi", "m4v", "mpg", "mpeg", "ts", "wmv", "flv", "ogv"];
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Film {
@@ -119,6 +119,8 @@ struct Inside {
     /// Files from the folder that were queued since the app was opened
     queued: Vec<String>,
     boards: BTreeMap<String, Board>,
+    /// The size of the last panel that asked for films
+    panel: Option<(usize, usize)>,
     folder_problem: String,
 }
 
@@ -494,7 +496,10 @@ impl Library {
     /// The list a board shows: one film a line, in plain letters its font has.
     pub fn for_board(&self, w: usize, h: usize) -> String {
         let plain = |s: &str| s.chars().map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '_' }).take(60).collect::<String>();
-        let i = self.lock();
+        let mut i = self.lock();
+        if (32..=lva_engine::film::MAX_SIDE).contains(&w) && (32..=lva_engine::film::MAX_SIDE).contains(&h) {
+            i.panel = Some((w, h));
+        }
         let films = i.saved.films.iter().rev().filter(|f| f.stats.w <= w && f.stats.h <= h).map(|f| (&f.id, &f.name, (f.stats.seconds * 1000.0) as u32, f.resume_ms));
         let cameras = i.saved.cameras.iter().filter(|c| c.look.w <= w && c.look.h <= h).map(|c| (&c.id, &c.name, 0, 0));
         films.chain(cameras).take(50).map(|(id, name, len, at)| format!("{id}\t{len}\t{at}\t{}\n", plain(name))).collect()
@@ -558,7 +563,7 @@ impl Library {
         let cameras: Vec<_> = i.saved.cameras.iter().map(|c| json!({ "id": c.id, "name": c.name, "look": c.look })).collect();
         let boards: Vec<_> = i.boards.iter().filter(|(_, b)| b.seen.elapsed() < Duration::from_secs(10)).map(|(id, b)| json!({
             "id": id, "film": b.film, "state": b.state, "ms": b.ms, "ahead_ms": b.ahead_ms, "late": b.late, "volume": b.volume })).collect();
-        json!({ "films": films, "songs": i.saved.songs, "cards": card::list(), "waiting": i.waiting, "cameras": cameras, "boards": boards,
+        json!({ "films": films, "songs": i.saved.songs, "cards": card::list(), "waiting": i.waiting, "cameras": cameras, "boards": boards, "panel": i.panel,
             "folder": i.saved.folder, "folder_look": i.saved.folder_look, "folder_problem": i.folder_problem })
     }
 }

@@ -1,5 +1,59 @@
 # Changelog
 
+## v0.1.1 (2026-12-31)
+
+Faster films, steered by timings from a real board.
+
+- Faster: unpacking. It now runs from the chip's own fast memory, and leaves out sums that cannot change the answer. The picture is exactly the same. On a simulated board it takes about half the time.
+- Faster: drawing. A picture is redrawn in a few big pieces instead of a strip for every row, so LVGL has far less to go through.
+- Better: the encoder now knows how fast a real ESP32-S3 is. It used to think the board was twice as fast. Films that fill a 320x240 screen ask for less, so fewer pictures should be skipped. Very busy scenes in them can show a little less detail. Smaller films, such as 320x128, are not changed.
+- Export `my_animations.cpp` again to get the faster player. Films from v0.1.0 up to about 320x176 do not need to be added again.
+- On a real board, compared with v0.1.0: unpacking a picture of the card film takes 30 ms instead of 51, and it plays at 14 pictures a second instead of 11. The 320x240 film over Wi-Fi skips 13 pictures instead of 62.
+- The latest test log, photos, and two videos of a real board.
+
+## v0.1.0 (2026-12-31)
+
+- New: `python3 start.py` in the main folder starts everything. The encoder and its test film have moved out of the firmware folder, to `server`. `start_streaming.py` is gone.
+- Better: blue skies. Smooth areas are stored in finer steps, and small changes are judged by patches instead of single pixels. Squares in the sky are down by about 40%, for about 6% more data.
+- Better: full screen spreads its rounding, so soft colours have fewer steps in them.
+- Faster: the film player no longer has the area under the film painted first. VideoTestUI also builds LVGL for speed.
+- VideoTestUI: the film tests say how long each picture takes to unpack, copy, draw and send.
+- Add your films again to get the better skies, and export `my_animations.cpp` again to get the new player. Older films still play.
+- The speed on a real board has not been measured yet.
+
+## v0.0.9 (2026-12-31)
+
+- Fixed in VideoTestUI: the card tests were skipped when the new test film could not be copied to the SD card. One failed write was enough to stop it. Copying now carries on from the last good place, and the whole film is read back and checked.
+- VideoTestUI never removes the test film that is already on the card until the new one is whole. If the new one will not go on, the tests use the one that is there and say so.
+- A video of the 13 tests on a real board, with v0.0.7.
+- The encoder and the film player have not changed since v0.0.8.
+
+## v0.0.8 (2026-12-30)
+
+Much better pictures, and `.vav` films.
+
+- Better: clouds, sky, sand and other smooth things no longer break into squares. Small movements, such as sand in the wind, used to be left out while the board had time to spare. Now they are sent.
+- Better: small bright colours and fine detail. **Balanced** and **Best** both keep more.
+- Better: films are sharper, and moving detail is no longer cleaned away before encoding.
+- New: `.vav` films from Vundu_AAV can be added, and are found in a watched folder. Several cores unpack them at once.
+- New: the panel size is filled in from your board, so films are not made too small by accident.
+- VideoTestUI: both Big Buck Bunny films were made again, photos and a new test log from a real board were added, and its encoder for Linux is this version. The old test film on the card is replaced by itself.
+- Building it now needs Rust 1.89.
+- Add your films again to get the better picture. The film player on the board has not changed since v0.0.7.
+
+## v0.0.7 (2026-12-30)
+
+A better film player, true full screen, and better dark scenes.
+
+- New: films fill the screen. A film smaller than the panel is made as big as it can be, instead of playing in a small box with black margins.
+- New: a full-screen button. The film covers the whole panel, with its edges cut off. Press it again to see all of the picture.
+- New buttons: a big Pause in the middle, skip on each side of it, a line to tap or drag, volume, the time, the film's name, and an arrow back to your films. They show when a film starts and hide by themselves.
+- New: `lvv_player_full()` for your own buttons.
+- Better: dark scenes. Small changes near black are no longer left out, and dark colours are stored more finely. Encode a film again to see it.
+- VideoTestUI has the new player, and its encoder for Linux is this version.
+- Export `my_animations.cpp` again to get the new player. Films you already have still play.
+- Not tested on a real board yet: only on a simulated ESP32-S3.
+
 ## v0.0.6 (2026-12-26)
 
 Fixes from a full review of v0.0.5.

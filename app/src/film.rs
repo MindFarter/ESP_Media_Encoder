@@ -1,5 +1,6 @@
 //! Turns whole films and live cameras into `.lvv` streams, using FFmpeg to read them.
 
+use crate::aav;
 use lva_engine::film::{self, Encoder, Head, Quality, Sound, Yuv};
 use lva_engine::Result;
 use serde::{Deserialize, Serialize};
@@ -79,7 +80,7 @@ impl Look {
         };
         let speed = if live { format!("fps={}", self.fps) } else { format!("fps={}:start_time=0", self.fps) };
         // A light clean-up: noise would make every block look changed.
-        format!("{speed},{turn}scale={w}:{h}:force_original_aspect_ratio=increase:flags=bicubic:out_color_matrix=bt601:out_range=full,crop={w}:{h},hqdn3d=1:1:4:4,format=yuv420p")
+        format!("{speed},{turn}scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos:out_color_matrix=bt601:out_range=full,crop={w}:{h},hqdn3d=1:1:2:2,format=yuv420p")
     }
 }
 
@@ -129,6 +130,9 @@ pub fn is_mp4(probed: &serde_json::Value) -> bool {
 }
 
 pub fn probe(source: &str) -> Result<About> {
+    if aav::is(source) {
+        return Ok(aav::open(source)?.about());
+    }
     let out = Command::new("ffprobe").args(["-v", "error"]).args(input(source))
         .args(["-show_entries", "stream=codec_type,width,height,sample_aspect_ratio:stream_side_data=rotation:stream_disposition=attached_pic:format=format_name,duration,size", "-of", "json"])
         .stdin(Stdio::null()).output().map_err(missing)?;
@@ -167,10 +171,25 @@ impl Drop for Running {
 }
 
 fn start(before: &[&str], source: &str, after: &[&str]) -> Result<(Running, BufReader<std::process::ChildStdout>)> {
-    let mut child = Command::new("ffmpeg").args(["-v", "error", "-nostdin"]).args(before).args(input(source)).args(after).arg("-")
+    start_from(before, &input(source), after)
+}
+
+fn start_from(before: &[&str], input: &[String], after: &[&str]) -> Result<(Running, BufReader<std::process::ChildStdout>)> {
+    let mut child = Command::new("ffmpeg").args(["-v", "error", "-nostdin"]).args(before).args(input).args(after).arg("-")
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(missing)?;
     let out = child.stdout.take().unwrap();
     Ok((Running(child), BufReader::with_capacity(1 << 20, out)))
+}
+
+/// The pictures of a .vav film, by way of FFmpeg. The last part says what went wrong with them, once they have ended.
+fn start_aav(source: &str, seconds: f32, after: &[&str]) -> Result<(Running, BufReader<std::process::ChildStdout>, std::thread::JoinHandle<Result<()>>)> {
+    let film = aav::open(source)?;
+    let mut child = Command::new("ffmpeg").args(["-v", "error", "-f", "yuv4mpegpipe", "-i", "pipe:0"]).args(after).arg("pipe:1")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(missing)?;
+    let (into, out) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let source = source.to_string();
+    let feed = std::thread::spawn(move || film.write(&source, seconds, BufWriter::with_capacity(1 << 20, into)));
+    Ok((Running(child), BufReader::with_capacity(1 << 20, out), feed))
 }
 
 /// Fills `buf` as far as it can, and says how much it got.
@@ -217,9 +236,17 @@ pub fn encode(source: &str, look: &Look, out: &Path, progress: &dyn Fn(f32) -> b
     to.write_all(&first).map_err(disk)?;
     let mut at = first.len() as u64;
     let filter = look.filter(w, h, false);
-    let (_video, mut video) = start(&[], source, &["-map", "0:V:0", "-an", "-sn", "-vf", &filter, "-f", "rawvideo"])?;
+    let aav = if aav::is(source) { Some(aav::open(source)?) } else { None };
+    let (_video, mut video, feed) = if let Some(a) = &aav {
+        let (run, out, feed) = start_aav(source, 0.0, &["-vf", &format!("{}{filter}", a.colours()), "-f", "rawvideo"])?;
+        (run, out, Some(feed))
+    } else {
+        let (run, out) = start(&[], source, &["-map", "0:V:0", "-an", "-sn", "-vf", &filter, "-f", "rawvideo"])?;
+        (run, out, None)
+    };
+    let from = aav.as_ref().map_or_else(|| input(source), |a| a.sound(source));
     let mut audio = match sound {
-        true => Some(start(&[], source, &["-map", "0:a:0", "-vn", "-sn", "-ac", "2", "-ar", "32000", "-af", "aresample=async=1000:first_pts=0", "-f", "s16le"])?),
+        true => Some(start_from(&[], &from, &["-map", "0:a:0", "-vn", "-sn", "-ac", "2", "-ar", "32000", "-af", "aresample=async=1000:first_pts=0", "-f", "s16le"])?),
         false => None,
     };
 
@@ -264,6 +291,9 @@ pub fn encode(source: &str, look: &Look, out: &Path, progress: &dyn Fn(f32) -> b
         if frames % 15 == 0 && !progress((ms as f32 / 1000.0 / about.seconds.max(0.1)).min(0.999)) {
             return Err("Stopped.".into());
         }
+    }
+    if let Some(feed) = feed {
+        feed.join().map_err(|_| "That .vav film could not be read.")??;
     }
     if frames == 0 {
         return Err("No pictures could be read from that video.".into());
@@ -394,6 +424,16 @@ pub fn fetch(link: &str, to: &Path, mp4: bool, bytes: u64, progress: &dyn Fn(f32
 
 /// A small still for the Library page. A film without one still works.
 pub fn still(source: &str, seconds: f32, to: &Path) {
+    if aav::is(source) {
+        let colours = aav::open(source).map_or("", |a| a.colours());
+        if let Ok((_run, mut out, _)) = start_aav(source, seconds * 0.12, &["-frames:v", "1", "-vf", &format!("{colours}scale=240:-2"), "-f", "mjpeg"]) {
+            let mut picture = Vec::new();
+            if out.read_to_end(&mut picture).is_ok() && !picture.is_empty() {
+                let _ = std::fs::write(to, picture);
+            }
+        }
+        return;
+    }
     let at = (seconds * 0.12).to_string();
     let _ = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-y", "-ss", &at]).args(input(source))
         .args(["-map", "0:V:0", "-frames:v", "1", "-vf", "scale=240:-2", "-f", "mjpeg"]).arg(to)

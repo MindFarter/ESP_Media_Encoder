@@ -1,5 +1,5 @@
 {
-  "id": "d3ce58d6a064",
+  "id": "05a5dee3b6ea",
   "name": "Big Buck Bunny stream test",
   "look": {
     "w": 320,
@@ -13,11 +13,11 @@
   "stats": {
     "w": 320,
     "h": 240,
-    "seconds": 60.0,
-    "bytes": 9412740,
-    "changed": 0.6340741,
-    "usual_ms": 30.7796,
-    "busy_ms": 48.0,
+    "seconds": 60.066,
+    "bytes": 11090023,
+    "changed": 0.56022197,
+    "usual_ms": 42.79955,
+    "busy_ms": 64.155,
     "sound": true
   },
   "resume_ms": 0

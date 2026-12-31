@@ -52,6 +52,20 @@ bool lvv_open(lvv_t *f, const uint8_t *head, size_t size);
 /* Unpacks one picture record into f->pixels. False if the data is damaged: carry on from the next full picture. */
 bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_changed_t changed, void *user);
 
+/* How a film is put on a panel: how big it is drawn, and which part of it. */
+typedef struct {
+    int w, h;            /* size on the panel */
+    uint32_t step;       /* film pixels for each panel pixel, in 65536ths. Never more than 65536: films are not made smaller */
+    uint32_t cut_x, cut_y; /* film that is cut off at the left and the top, in 65536ths of a pixel */
+} lvv_fit_t;
+
+/* The biggest size that shows the whole film, or with `full` the one that leaves no bars and cuts off the edges. */
+lvv_fit_t lvv_fit(int w, int h, int panel_w, int panel_h, bool full);
+
+/* Draws a part of the film, x1 and y1 up to but not including x2 and y2, at its new size. `part` becomes the part of `to` that changed.
+ * `to` is fit->w * fit->h, and `room` is fit->w * 2. */
+void lvv_enlarge(const uint16_t *from, int w, int h, uint16_t *to, const lvv_fit_t *fit, int part[4], uint32_t *room);
+
 /* Unpacks a sound record into left and right 16 bit samples. Returns how many pairs, at most `most`. Volume is 0 to 256. */
 size_t lvv_sound(const uint8_t *data, size_t size, int16_t *out, size_t most, int volume);
 

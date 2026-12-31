@@ -8,7 +8,7 @@
 typedef struct {
     char id[16]; // the film that is on
     bool active, loading, paused, sound, computer, bad_code;
-    uint32_t now_ms, length_ms, ahead_ms, late;
+    uint32_t now_ms, length_ms, ahead_ms, late, unpack_us, copy_us;
 } test_film_t;
 
 #ifdef __cplusplus

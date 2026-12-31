@@ -10,5 +10,6 @@ void screen_again(void); // draws everything afresh
 typedef struct {
     uint32_t pictures; // times the screen was redrawn
     uint32_t pixels;   // how many pixels were sent
+    uint32_t sent_us;  // and how long that took
 } screen_count_t;
 extern screen_count_t screen_count;

@@ -40,9 +40,14 @@ const AC_COLOUR_VALUES: [u8; 162] = [
 ];
 const DC_VALUES: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
+/// Biggest step for a block's average and its slopes. In the dark, bigger steps show as squares of slightly different colour.
+const FINE: u16 = 2;
+
 pub struct Tables {
     /// Brightness then colour, in normal order.
     quant: [[u16; 64]; 2],
+    /// The bigger steps that bright blocks keep to, as they do not need the fine ones.
+    coarse: [[u16; 64]; 2],
     /// For each symbol: its code and how many bits it has. DC then AC, brightness then colour.
     codes: [[(u16, u8); 256]; 4],
 }
@@ -55,7 +60,13 @@ impl Tables {
     pub fn new(quality: u32) -> Self {
         let q = quality.clamp(1, 100);
         let scale = if q < 50 { 5000 / q } else { 200 - q * 2 };
-        let quant = [LIGHT, COLOUR].map(|t| t.map(|v| ((v * scale + 50) / 100).clamp(1, 255) as u16));
+        let mut quant = [LIGHT, COLOUR].map(|t| t.map(|v| ((v * scale + 50) / 100).clamp(1, 255) as u16));
+        let coarse = quant;
+        for t in &mut quant {
+            for i in [0, 1, 8] {
+                t[i] = t[i].min(FINE);
+            }
+        }
         let codes = HUFFMAN.map(|(counts, values)| {
             let mut out = [(0, 0); 256];
             let (mut code, mut at) = (0u16, 0);
@@ -69,7 +80,7 @@ impl Tables {
             }
             out
         });
-        Tables { quant, codes }
+        Tables { quant, coarse, codes }
     }
 
     /// Two quantisers in zigzag order, then four Huffman tables as 16 counts and their values.
@@ -146,8 +157,8 @@ impl<'a> Scan<'a> {
         self.put((if v < 0 { v - 1 } else { v }) as u32 & ((1 << size) - 1), size);
     }
 
-    /// Stores one 8 x 8 block of part 0, 1 or 2, and gives back what the board will see.
-    pub fn block(&mut self, part: usize, px: &[u8; 64]) -> [u8; 64] {
+    /// Stores one 8 x 8 block of part 0, 1 or 2, and gives back what the board will see. `fine` is for dark blocks.
+    pub fn block(&mut self, part: usize, px: &[u8; 64], fine: bool) -> [u8; 64] {
         let kind = (part > 0) as usize;
         let mut mid = [0f32; 64];
         for y in 0..8 {
@@ -160,6 +171,8 @@ impl<'a> Scan<'a> {
         for v in 0..8 {
             for u in 0..8 {
                 let s: f32 = (0..8).map(|y| mid[y * 8 + u] * self.cos[v][y]).sum();
+                let c = self.t.coarse[kind][v * 8 + u] as f32;
+                let s = if fine { s } else { (s / c).round() * c };
                 coef[v * 8 + u] = ((s / q[v * 8 + u] as f32).round() as i32).clamp(-1023, 1023);
             }
         }
@@ -261,9 +274,9 @@ mod tests {
             let mut want = Vec::new();
             for b in 0..5usize {
                 let px = |k: usize| -> [u8; 64] { std::array::from_fn(|i| ((i * 7 + b * 31 + k * 13 + i / 8 * k * 5) % 256) as u8) };
-                (0..4).for_each(|k| want.push(s.block(0, &px(k))));
-                s.block(1, &[100 + b as u8 * 9; 64]);
-                s.block(2, &[150 - b as u8 * 6; 64]);
+                (0..4).for_each(|k| want.push(s.block(0, &px(k), true)));
+                s.block(1, &[100 + b as u8 * 9; 64], true);
+                s.block(2, &[150 - b as u8 * 6; 64], true);
             }
             let file = t.file(&s.finish(), 5);
             let img = image::load_from_memory(&file).unwrap().into_luma8();
@@ -284,7 +297,7 @@ mod tests {
     fn a_flat_block_comes_back_exactly() {
         let t = Tables::new(90);
         for v in [0, 1, 77, 128, 254, 255] {
-            let got = Scan::new(&t).block(0, &[v; 64]);
+            let got = Scan::new(&t).block(0, &[v; 64], true);
             assert!(got.iter().all(|g| g.abs_diff(v) <= 2), "{v} {got:?}");
         }
     }

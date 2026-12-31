@@ -846,6 +846,20 @@ bool lvv_open(lvv_t *f, const uint8_t *head, size_t size);
 /* Unpacks one picture record into f->pixels. False if the data is damaged: carry on from the next full picture. */
 bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_changed_t changed, void *user);
 
+/* How a film is put on a panel: how big it is drawn, and which part of it. */
+typedef struct {
+    int w, h;            /* size on the panel */
+    uint32_t step;       /* film pixels for each panel pixel, in 65536ths. Never more than 65536: films are not made smaller */
+    uint32_t cut_x, cut_y; /* film that is cut off at the left and the top, in 65536ths of a pixel */
+} lvv_fit_t;
+
+/* The biggest size that shows the whole film, or with `full` the one that leaves no bars and cuts off the edges. */
+lvv_fit_t lvv_fit(int w, int h, int panel_w, int panel_h, bool full);
+
+/* Draws a part of the film, x1 and y1 up to but not including x2 and y2, at its new size. `part` becomes the part of `to` that changed.
+ * `to` is fit->w * fit->h, and `room` is fit->w * 2. */
+void lvv_enlarge(const uint16_t *from, int w, int h, uint16_t *to, const lvv_fit_t *fit, int part[4], uint32_t *room);
+
 /* Unpacks a sound record into left and right 16 bit samples. Returns how many pairs, at most `most`. Volume is 0 to 256. */
 size_t lvv_sound(const uint8_t *data, size_t size, int16_t *out, size_t most, int volume);
 
@@ -860,6 +874,16 @@ size_t lvv_sound(const uint8_t *data, size_t size, int16_t *out, size_t most, in
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize("O2")
+#endif
+
+/* On an ESP32 this runs from the chip's own memory. Both cores share a very small cache for code in flash, and LVGL needs all of it. */
+#ifdef ESP_PLATFORM
+#include <esp_attr.h>
+#define LVV_FAST IRAM_ATTR
+#define LVV_NEAR DRAM_ATTR
+#else
+#define LVV_FAST
+#define LVV_NEAR
 #endif
 
 /* The sums here must match engine/src/jpeg.rs exactly, because the encoder plans on what the board shows. */
@@ -958,7 +982,7 @@ static inline uint32_t lvv_take(lvv_in_t *s, int n)
     return v;
 }
 
-static int lvv_symbol(lvv_in_t *s, const lvv_codes_t *c)
+static LVV_FAST int lvv_symbol(lvv_in_t *s, const lvv_codes_t *c)
 {
     lvv_fill(s);
     uint32_t q = c->quick[s->bits >> 23];
@@ -1008,52 +1032,61 @@ static inline int lvv_number(lvv_in_t *s, int n)
     uint32_t o2 = LVV_MUL(s5, 8410) + q2 + p4, o3 = LVV_MUL(s7, 1223) + q1 + p3;
 
 
-/* `rows` says which rows of c hold anything, one bit each. */
-static void lvv_unpack(int32_t *c, uint32_t rows, uint8_t *out, int step)
+#define LVV_DOWN                                                                                                        \
+    s[0] = (int32_t)(e0 + o0 + 512) >> 10, s[56] = (int32_t)(e0 - o0 + 512) >> 10;                                      \
+    s[8] = (int32_t)(e1 + o1 + 512) >> 10, s[48] = (int32_t)(e1 - o1 + 512) >> 10;                                      \
+    s[16] = (int32_t)(e2 + o2 + 512) >> 10, s[40] = (int32_t)(e2 - o2 + 512) >> 10;                                     \
+    s[24] = (int32_t)(e3 + o3 + 512) >> 10, s[32] = (int32_t)(e3 - o3 + 512) >> 10;
+#define LVV_ACROSS                                                                                                      \
+    out[0] = lvv_byte((int32_t)(e0 + o0 + round) >> 17), out[7] = lvv_byte((int32_t)(e0 - o0 + round) >> 17);           \
+    out[1] = lvv_byte((int32_t)(e1 + o1 + round) >> 17), out[6] = lvv_byte((int32_t)(e1 - o1 + round) >> 17);           \
+    out[2] = lvv_byte((int32_t)(e2 + o2 + round) >> 17), out[5] = lvv_byte((int32_t)(e2 - o2 + round) >> 17);           \
+    out[3] = lvv_byte((int32_t)(e3 + o3 + round) >> 17), out[4] = lvv_byte((int32_t)(e3 - o3 + round) >> 17);
+
+/* `rows` and `cols` say which rows and columns of c hold anything, one bit each. Most blocks only use the first four,
+ * and then half of the sums are left out. The answers are the same. */
+static LVV_FAST void lvv_unpack(int32_t *c, uint32_t rows, uint32_t cols, uint8_t *out, int step)
 {
     const uint32_t round = 65536u + (128u << 17);
-    if (rows <= 1 && !(c[1] | c[2] | c[3] | c[4] | c[5] | c[6] | c[7])) {
+    if (rows <= 1 && cols <= 1) {
         uint8_t v = lvv_byte((int32_t)(((uint32_t)c[0] << 14) + round) >> 17);
         for (int y = 0; y < 8; y++, out += step) memset(out, v, 8);
         return;
     }
     for (int x = 0; x < 8; x++) {
         int32_t *s = c + x;
+        if (!(cols >> x & 1)) continue; /* all nothing, before and after */
         if (rows <= 1 || !(s[8] | s[16] | s[24] | s[32] | s[40] | s[48] | s[56])) {
             s[0] = s[8] = s[16] = s[24] = s[32] = s[40] = s[48] = s[56] = (int32_t)((uint32_t)s[0] << 2);
-            continue;
+        } else if (rows < 16) {
+            LVV_LINE(s[0], s[8], s[16], s[24], 0, 0, 0, 0)
+            LVV_DOWN
+        } else {
+            LVV_LINE(s[0], s[8], s[16], s[24], s[32], s[40], s[48], s[56])
+            LVV_DOWN
         }
-        LVV_LINE(s[0], s[8], s[16], s[24], s[32], s[40], s[48], s[56])
-        s[0] = (int32_t)(e0 + o0 + 512) >> 10;
-        s[56] = (int32_t)(e0 - o0 + 512) >> 10;
-        s[8] = (int32_t)(e1 + o1 + 512) >> 10;
-        s[48] = (int32_t)(e1 - o1 + 512) >> 10;
-        s[16] = (int32_t)(e2 + o2 + 512) >> 10;
-        s[40] = (int32_t)(e2 - o2 + 512) >> 10;
-        s[24] = (int32_t)(e3 + o3 + 512) >> 10;
-        s[32] = (int32_t)(e3 - o3 + 512) >> 10;
     }
     for (int y = 0; y < 8; y++, out += step, c += 8) {
-        LVV_LINE(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7])
-        out[0] = lvv_byte((int32_t)(e0 + o0 + round) >> 17);
-        out[7] = lvv_byte((int32_t)(e0 - o0 + round) >> 17);
-        out[1] = lvv_byte((int32_t)(e1 + o1 + round) >> 17);
-        out[6] = lvv_byte((int32_t)(e1 - o1 + round) >> 17);
-        out[2] = lvv_byte((int32_t)(e2 + o2 + round) >> 17);
-        out[5] = lvv_byte((int32_t)(e2 - o2 + round) >> 17);
-        out[3] = lvv_byte((int32_t)(e3 + o3 + round) >> 17);
-        out[4] = lvv_byte((int32_t)(e3 - o3 + round) >> 17);
+        if (cols <= 1) {
+            memset(out, lvv_byte((int32_t)(((uint32_t)c[0] << 12) + round) >> 17), 8);
+        } else if (cols < 16) {
+            LVV_LINE(c[0], c[1], c[2], c[3], 0, 0, 0, 0)
+            LVV_ACROSS
+        } else {
+            LVV_LINE(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7])
+            LVV_ACROSS
+        }
     }
 }
 
-static void lvv_block(lvv_t *f, lvv_in_t *s, int kind, int *last, uint8_t *out, int step)
+static LVV_FAST void lvv_block(lvv_t *f, lvv_in_t *s, int kind, int *last, uint8_t *out, int step)
 {
-    static const uint8_t order[64] = {0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
+    static LVV_NEAR const uint8_t order[64] = {0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
                                       35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63};
     int32_t c[64];
     const uint16_t *q = f->quant[kind];
     const lvv_codes_t *ac = &f->codes[kind * 2 + 1];
-    uint32_t rows = 1;
+    uint32_t rows = 1, cols = 1;
     memset(c, 0, sizeof(c));
     *last += lvv_number(s, lvv_symbol(s, &f->codes[kind * 2]) & 15);
     if (*last > 32767 || *last < -32768) *last = 0; /* only damaged data */
@@ -1069,16 +1102,17 @@ static void lvv_block(lvv_t *f, lvv_in_t *s, int kind, int *last, uint8_t *out, 
         if (i > 63) break;
         c[order[i]] = v * q[i];
         rows |= 1u << (order[i] >> 3);
+        cols |= 1u << (order[i] & 7);
     }
-    lvv_unpack(c, rows, out, step);
+    lvv_unpack(c, rows, cols, out, step);
 }
 
 /* ---- One 16 x 16 block, straight to RGB565 ---- */
 
-static void lvv_send(lvv_t *f, lvv_in_t *s, int last[3], int bx, int by)
+static LVV_FAST void lvv_send(lvv_t *f, lvv_in_t *s, int last[3], int bx, int by)
 {
     /* Hides the steps between RGB565 colours. */
-    static const uint8_t pattern[4][4] = {{0, 4, 1, 5}, {6, 2, 7, 3}, {1, 5, 0, 4}, {7, 3, 6, 2}};
+    static LVV_NEAR const uint8_t pattern[4][4] = {{0, 4, 1, 5}, {6, 2, 7, 3}, {1, 5, 0, 4}, {7, 3, 6, 2}};
     uint8_t y[256], u[64], v[64];
     lvv_block(f, s, 0, &last[0], y, 16);
     lvv_block(f, s, 0, &last[0], y + 8, 16);
@@ -1135,7 +1169,7 @@ static bool lvv_move(lvv_t *f, const uint8_t *modes, const uint8_t *v, const uin
     return true;
 }
 
-bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_changed_t changed, void *user)
+LVV_FAST bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_changed_t changed, void *user)
 {
     int cols = f->w / LVV_BLOCK, rows = f->h / LVV_BLOCK, last[3] = {0, 0, 0};
     const uint8_t *modes = data, *end = data + size;
@@ -1169,6 +1203,75 @@ bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_chan
     }
     /* Looking past the end is normal, using it is not. */
     return s.made_up <= s.have;
+}
+
+lvv_fit_t lvv_fit(int w, int h, int panel_w, int panel_h, bool full)
+{
+    lvv_fit_t f;
+    uint32_t wide = ((uint32_t)w << 16) / (uint32_t)panel_w, high = ((uint32_t)h << 16) / (uint32_t)panel_h;
+    f.step = (wide < high) == full ? wide : high;
+    if (f.step > 65536) f.step = 65536;
+    if (f.step < 1) f.step = 1;
+    uint32_t fw = ((uint32_t)w << 16) / f.step, fh = ((uint32_t)h << 16) / f.step;
+    f.w = fw < (uint32_t)panel_w ? (int)fw : panel_w;
+    f.h = fh < (uint32_t)panel_h ? (int)fh : panel_h;
+    f.cut_x = (((uint32_t)w << 16) - (uint32_t)f.w * f.step) / 2;
+    f.cut_y = (((uint32_t)h << 16) - (uint32_t)f.h * f.step) / 2;
+    return f;
+}
+
+/* Which panel pixels look at film pixels a up to b. One more on each side, because neighbours are mixed. */
+static void lvv_reach(int a, int b, uint32_t cut, uint32_t step, int most, int *from, int *to)
+{
+    int64_t first = ((int64_t)(a - 1) * 65536 - cut) / step - 1, last = ((int64_t)(b + 1) * 65536 - cut) / step + 2;
+    *from = first < 0 ? 0 : first > most ? most : (int)first;
+    *to = last < *from ? *from : last > most ? most : (int)last;
+}
+
+LVV_FAST void lvv_enlarge(const uint16_t *from, int w, int h, uint16_t *to, const lvv_fit_t *fit, int part[4], uint32_t *room)
+{
+    if (fit->step == 65536 && !fit->cut_x && !fit->cut_y) {
+        for (int y = part[1]; y < part[3]; y++) memcpy(to + (size_t)y * fit->w + part[0], from + (size_t)y * w + part[0], (size_t)(part[2] - part[0]) * 2);
+        return;
+    }
+    const uint32_t apart = 0x07e0f81f; /* green in the top half, so all three colours can be mixed at once */
+    const uint32_t each = 1u | 1u << 11 | 1u << 21; /* one of each colour */
+    /* Always rounding down would make the picture duller, and blue most of all. This spreads the rounding over 16 pixels. */
+    static LVV_NEAR const uint8_t spread[4][4] = { { 1, 17, 5, 21 }, { 25, 9, 29, 13 }, { 7, 23, 3, 19 }, { 31, 15, 27, 11 } };
+    int x1, x2, y1, y2, have[2] = { -1, -1 };
+    lvv_reach(part[0], part[2], fit->cut_x, fit->step, fit->w, &x1, &x2);
+    lvv_reach(part[1], part[3], fit->cut_y, fit->step, fit->h, &y1, &y2);
+    for (int y = y1; y < y2; y++) {
+        int32_t at = (int32_t)(fit->cut_y + (uint32_t)y * fit->step + fit->step / 2) - 32768;
+        if (at < 0) at = 0;
+        int row = at >> 16, below = row + 1 < h ? row + 1 : row;
+        uint32_t part_y = (uint32_t)at >> 11 & 31, *line[2];
+        for (int k = 0; k < 2; k++) { /* each film row is stretched once, and used for the panel rows on both sides of it */
+            int r = k ? below : row;
+            uint32_t *l = line[k] = room + (r & 1) * fit->w;
+            if (have[r & 1] == r) continue;
+            have[r & 1] = r;
+            const uint16_t *s = from + (size_t)r * w;
+            uint32_t p = fit->cut_x + (uint32_t)x1 * fit->step + fit->step / 2;
+            for (int x = x1; x < x2; x++, p += fit->step) {
+                uint32_t q = p < 32768 ? 0 : p - 32768, i = q >> 16, m = q >> 11 & 31;
+                uint32_t a = s[i], b = s[i + 1 < (uint32_t)w ? i + 1 : i];
+                a = (a | a << 16) & apart;
+                b = (b | b << 16) & apart;
+                l[x] = ((a * (32 - m) + b * m + each * 16) >> 5) & apart;
+            }
+        }
+        uint16_t *o = to + (size_t)y * fit->w;
+        const uint8_t *add = spread[y & 3];
+        for (int x = x1; x < x2; x++) {
+            uint32_t c = ((line[0][x] * (32 - part_y) + line[1][x] * part_y + each * add[x & 3]) >> 5) & apart;
+            o[x] = (uint16_t)(c | c >> 16);
+        }
+    }
+    part[0] = x1;
+    part[1] = y1;
+    part[2] = x2;
+    part[3] = y2;
 }
 
 size_t lvv_sound(const uint8_t *data, size_t size, int16_t *out, size_t most, int volume)
@@ -1231,6 +1334,7 @@ void lvv_player_pause(bool pause);
 void lvv_player_skip(int seconds);
 void lvv_player_volume(int percent);
 void lvv_player_stop(void);
+void lvv_player_full(bool full); /* true: no black bars, the edges are cut off. false: the whole film */
 
 #ifdef __cplusplus
 }
@@ -1336,7 +1440,7 @@ static struct {
     const char *card_root;
     int64_t card_looked;
     int file;
-    volatile bool card_busy, card_out;
+    volatile bool card_busy, card_listing, card_out;
 
     /* the film */
     lvv_t *f;
@@ -1354,6 +1458,7 @@ static struct {
 
     /* handing pictures to LVGL: 0 play has it, 1 ready, 2 LVGL is copying */
     volatile int picture;
+    volatile bool no_room;       /* LVGL had no memory for its copy */
     uint16_t x1[64], x2[64];
 
     /* LVGL */
@@ -1363,10 +1468,20 @@ static struct {
     uint16_t *front;
     size_t front_size;
     lv_image_dsc_t image;
-    lv_obj_t *root, *screen, *list, *top, *bar, *note, *title, *time, *pause_text, *track, *line;
-    uint32_t touched;
+    uint32_t *room;              /* two rows, for enlarging */
+    lvv_fit_t fit;
+    uint16_t film_w, film_h;     /* what fit was worked out for */
+    bool fit_full;
+    uint32_t unpack_us, copy_us; /* time spent since the start, to see what a board spends its time on */
+    volatile bool full;          /* fill the panel, even if the edges are cut off */
+    volatile bool again;         /* draw the same picture again, at its new size */
+    lv_obj_t *root, *screen, *list, *top, *middle, *bar, *note, *title, *time, *loud, *play_button, *full_button, *track, *line, *knob;
+    uint32_t touched, held;      /* when a finger was last seen, and when it let go of the line */
+    int32_t held_ms;             /* where on the line it is or was, or -1 */
     volatile unsigned panel_w, panel_h;
 } lvv_p;
+
+#define LVV_WASTE 4000 /* pixels that may be drawn for nothing to save a piece */
 
 static void *lvv_big(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 static bool lvv_swap(volatile int *v, int from, int to) { return __atomic_compare_exchange_n(v, &from, to, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE); }
@@ -1524,13 +1639,18 @@ static void lvv_play_film(void)
     lvv_t *f = lvv_p.f;
     uint32_t frame_ms = f->frame_us / 1000, hidden = 0;
     int64_t then = esp_timer_get_time(), silent_us = 0;
-    bool begun = false, skipping = true, live = f->live;
+    bool begun = false, skipping = true, live = f->live, drawn = false;
     lvv_p.waiting = true;
     while (!lvv_p.quit) {
         int64_t t = esp_timer_get_time();
         if (begun && !lvv_p.paused && !lvv_p.waiting) silent_us += t - then;
         then = t;
         if (lvv_p.lost) lvv_p.lost = false, skipping = true;
+        if (lvv_p.again && drawn && !lvv_p.picture) {
+            lvv_p.again = false;
+            for (int i = 0; i < f->h / 16; i++) lvv_p.x1[i] = 0, lvv_p.x2[i] = f->w;
+            __atomic_store_n(&lvv_p.picture, 1, __ATOMIC_RELEASE);
+        }
         const uint8_t *r = lvv_next();
         if (lvv_p.paused && begun && !live) { vTaskDelay(pdMS_TO_TICKS(20) + 1); continue; }
         if (!r) {
@@ -1581,12 +1701,15 @@ static void lvv_play_film(void)
         /* Give LVGL a moment to take the last picture. If it is too busy, this one is drawn over it. */
         for (int i = 0; i < 25 && lvv_p.picture == 1 && behind < frame_ms; i++) vTaskDelay(1);
         if (!lvv_swap(&lvv_p.picture, 1, 0)) while (lvv_p.picture == 2) vTaskDelay(1);
+        int64_t begun_at = esp_timer_get_time();
         skipping = !lvv_picture(f, r + 8, size, kind == LVV_FULL, lvv_changed, NULL);
+        lvv_p.unpack_us += (uint32_t)(esp_timer_get_time() - begun_at);
         lvv_done_with(r);
         if (skipping || (behind > frame_ms * 3 / 2 && ++hidden < 4)) {
             lvv_p.late = lvv_p.late + 1;
         } else {
             hidden = 0;
+            drawn = true;
             __atomic_store_n(&lvv_p.picture, 1, __ATOMIC_RELEASE);
         }
         vTaskDelay(1); /* other tasks on this core need a turn, however busy the film is */
@@ -1690,6 +1813,7 @@ static void lvv_card_look(void)
         path[strlen(path) - 1] = 0;
         if (!lvv_card_take()) return;
         d = opendir(path);
+        lvv_p.card_listing = d != NULL; /* LCD Wizard has to wait for this one too */
         lvv_card_give();
     }
     if (!d) return;
@@ -1723,6 +1847,7 @@ static void lvv_card_look(void)
     if (panel_bus_take) panel_bus_take();
     closedir(d);
     if (panel_bus_give) panel_bus_give();
+    lvv_p.card_listing = false;
 
     lvv_card_path(path, sizeof(path), "places.txt");
     if (!lvv_card_take()) return;
@@ -1881,6 +2006,7 @@ static void lvv_end_film(void)
     if (!lvv_swap(&lvv_p.picture, 1, 0)) while (lvv_p.picture == 2) vTaskDelay(1);
     lvv_free_film();
     lvv_p.quit = false;
+    lvv_p.no_room = false;
     lvv_p.ended = false;
     lvv_p.waiting = false;
     lvv_p.paused = false;
@@ -1898,14 +2024,8 @@ static void lvv_problem(int what)
 static void lvv_begin_film(const char *id, uint32_t ms)
 {
     lvv_end_film();
-    /* As much as the board can spare, up to a megabyte: about ten seconds of film. */
-    size_t room = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
     lvv_p.f = (lvv_t *)heap_caps_malloc_prefer(sizeof(lvv_t), 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    size_t others = 640 * 1024;
-    lvv_p.ring_size = room > others + (1u << 20) ? 1u << 20 : room > others + 262144 ? (uint32_t)(room - others) & ~4095u : 262144;
-    lvv_p.ring = (uint8_t *)lvv_big(lvv_p.ring_size);
-    if (!lvv_p.f || !lvv_p.ring) {
-        lvv_free_film();
+    if (!lvv_p.f) {
         lvv_problem(LVV_NO_MEMORY);
         return;
     }
@@ -1941,7 +2061,11 @@ static bool lvv_got_head(void)
         lvv_p.pcm = (int16_t *)lvv_big(LVV_PCM * 4);
         lvv_p.spare = (int16_t *)lvv_big(1024 * 4);
     }
-    if (!f->pixels || !f->before || (f->rate && (!lvv_p.pcm || !lvv_p.spare))) {
+    /* As much as the board can spare, up to a megabyte: about ten seconds of film. LVGL's copy of the picture comes later and has to fit too. */
+    size_t room = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), others = (size_t)lvv_p.panel_w * lvv_p.panel_h * 2 + 240 * 1024;
+    lvv_p.ring_size = room > others + (1u << 20) ? 1u << 20 : room > others + 262144 ? (uint32_t)(room - others) & ~4095u : 262144;
+    lvv_p.ring = (uint8_t *)lvv_big(lvv_p.ring_size);
+    if (!lvv_p.ring || !f->pixels || !f->before || (f->rate && (!lvv_p.pcm || !lvv_p.spare))) {
         lvv_p.status = LVV_NO_MEMORY;
         return false;
     }
@@ -2168,7 +2292,7 @@ static void lvv_tell(char *text, size_t most)
         lvv_p.status = LVV_BAD_CODE;
         lvv_p.found = false;
     } else if (n < 0) {
-        if (!lvv_p.active) lvv_p.found = false; /* it may have a new address */
+        if (!lvv_p.active || lvv_p.card) lvv_p.found = false; /* it may have a new address, and waiting for it would hold up a film from the card */
     } else {
         if (lvv_p.status == LVV_LOOKING || lvv_p.status == LVV_BAD_CODE || lvv_p.status == LVV_NO_WIFI) lvv_p.status = LVV_READY;
         lvv_obey_words(text);
@@ -2242,6 +2366,10 @@ static void lvv_net_task(void *unused)
     for (;;) {
         lvv_order_t o;
         while (xQueueReceive(lvv_p.orders, &o, 0) == pdTRUE) lvv_obey(&o);
+        if (lvv_p.no_room) {
+            lvv_end_film();
+            lvv_problem(LVV_NO_MEMORY);
+        }
         int64_t t = esp_timer_get_time();
         esp_netif_ip_info_t ip;
         bool online = lvv_online(&ip);
@@ -2323,6 +2451,11 @@ void lvv_player_pause(bool pause) { lvv_give('z', NULL, pause); }
 void lvv_player_skip(int seconds) { lvv_give('k', "by", seconds * 1000); }
 void lvv_player_volume(int percent) { lvv_give('v', NULL, percent); }
 void lvv_player_stop(void) { lvv_give('s', NULL, 0); }
+void lvv_player_full(bool full)
+{
+    lvv_p.full = full;
+    lvv_p.again = true;
+}
 
 static void lvv_text(lv_obj_t *label, const char *text)
 {
@@ -2369,47 +2502,122 @@ static void lvv_hide(lv_obj_t *o, bool hide)
 static void lvv_buttons(bool show)
 {
     lvv_hide(lvv_p.top, !show);
+    lvv_hide(lvv_p.middle, !show);
     lvv_hide(lvv_p.bar, !show);
 }
+
+/* What the buttons do */
+enum { LVV_DO_SHOW, LVV_DO_FILMS, LVV_DO_BACK, LVV_DO_PAUSE, LVV_DO_ON, LVV_DO_QUIETER, LVV_DO_LOUDER, LVV_DO_FULL, LVV_DO_FILM = 100 };
 
 static void lvv_touch(lv_event_t *e)
 {
     intptr_t what = (intptr_t)lv_event_get_user_data(e);
     lvv_p.touched = lv_tick_get();
-    if (what == 0) { /* the picture: show or hide the buttons */
-        lvv_buttons(lv_obj_has_flag(lvv_p.bar, LV_OBJ_FLAG_HIDDEN));
-    } else if (what == 1) lvv_player_stop();
-    else if (what == 2) lvv_player_skip(-10);
-    else if (what == 3) lvv_player_pause(!lvv_p.paused);
-    else if (what == 4) lvv_player_skip(10);
-    else if (what == 5) lvv_player_volume(lvv_p.volume - 10);
-    else if (what == 6) lvv_player_volume(lvv_p.volume + 10);
-    else if (what == 7) { /* the line: go to that place */
-        lv_point_t p;
-        lv_area_t a;
-        lv_indev_get_point(lv_indev_active(), &p);
-        lv_obj_get_coords(lvv_p.track, &a);
-        int32_t at = p.x < a.x1 ? 0 : p.x > a.x2 ? a.x2 - a.x1 : p.x - a.x1;
-        if (lvv_p.length_ms) lvv_give('k', NULL, (int32_t)((uint64_t)lvv_p.length_ms * at / (a.x2 - a.x1 + 1)));
-    } else if (what >= 100) {
+    if (what == LVV_DO_SHOW) lvv_buttons(lv_obj_has_flag(lvv_p.bar, LV_OBJ_FLAG_HIDDEN));
+    else if (what == LVV_DO_FILMS) lvv_player_stop();
+    else if (what == LVV_DO_BACK) lvv_player_skip(-10);
+    else if (what == LVV_DO_PAUSE) lvv_player_pause(!lvv_p.paused);
+    else if (what == LVV_DO_ON) lvv_player_skip(10);
+    else if (what == LVV_DO_QUIETER) lvv_player_volume(lvv_p.volume - 10);
+    else if (what == LVV_DO_LOUDER) lvv_player_volume(lvv_p.volume + 10);
+    else if (what == LVV_DO_FULL) {
+        lvv_player_full(!lvv_p.full);
+        lv_obj_invalidate(lvv_p.full_button);
+    } else if (what >= LVV_DO_FILM) {
         xSemaphoreTake(lvv_p.lock, portMAX_DELAY);
-        lvv_film_t f = lvv_p.films[what - 100];
+        lvv_film_t f = lvv_p.films[what - LVV_DO_FILM];
         xSemaphoreGive(lvv_p.lock);
         lvv_player_play(f.id, f.at_ms);
     }
 }
 
+/* The line: touch it or drag along it, and the film goes there when the finger lets go. */
+static void lvv_drag(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code != LV_EVENT_PRESSED && code != LV_EVENT_PRESSING && code != LV_EVENT_RELEASED && code != LV_EVENT_PRESS_LOST) return; /* being drawn is an event too */
+    lvv_p.touched = lv_tick_get();
+    if (code == LV_EVENT_PRESS_LOST) lvv_p.held_ms = -1;
+    if (!lvv_p.length_ms || !lv_indev_active()) return;
+    if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) {
+        lv_point_t p;
+        lv_area_t a;
+        lv_indev_get_point(lv_indev_active(), &p);
+        lv_obj_get_coords(lvv_p.track, &a);
+        int32_t wide = a.x2 - a.x1, at = p.x < a.x1 ? 0 : p.x > a.x2 ? wide : p.x - a.x1;
+        lvv_p.held_ms = (int32_t)((uint64_t)lvv_p.length_ms * (uint32_t)at / (uint32_t)(wide + 1));
+        lvv_p.held = 0;
+    } else if (code == LV_EVENT_RELEASED && lvv_p.held_ms >= 0) {
+        lvv_give('k', NULL, lvv_p.held_ms);
+        lvv_p.held = lv_tick_get() | 1;
+    }
+}
+
+/* The signs on the buttons are drawn here, because a project's own font may not have them. */
+static void lvv_mark(lv_layer_t *layer, int x, int y, int w, int h)
+{
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = lv_color_white();
+    lv_area_t a = { x, y, x + w - 1, y + h - 1 };
+    lv_draw_rect(layer, &d, &a);
+}
+
+static void lvv_sign(lv_event_t *e)
+{
+    lv_layer_t *l = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords((lv_obj_t *)lv_event_get_target(e), &a);
+    int x = (a.x1 + a.x2 + 1) / 2, y = (a.y1 + a.y2 + 1) / 2, r = (a.y2 - a.y1 + 1) / 4;
+    intptr_t what = (intptr_t)lv_event_get_user_data(e);
+    if (what == LVV_DO_PAUSE && lvv_p.paused) { /* a triangle */
+        for (int i = -r; i < r; i++) lvv_mark(l, x - r * 2 / 3, y + i, 2 + (r - (i < 0 ? -i : i + 1)) * 7 / 4, 1);
+    } else if (what == LVV_DO_PAUSE) {
+        lvv_mark(l, x - r * 3 / 4, y - r, r / 2 + 1, r * 2);
+        lvv_mark(l, x + r / 4, y - r, r / 2 + 1, r * 2);
+    } else if (what == LVV_DO_FILMS) { /* an arrow to the left */
+        for (int i = -r; i <= r; i++) lvv_mark(l, x - r / 2 + (i < 0 ? -i : i) - 1, y + i, 3, 1);
+    } else if (what == LVV_DO_QUIETER || what == LVV_DO_LOUDER) {
+        lvv_mark(l, x - r + 1, y - 1, r * 2 - 1, 3);
+        if (what == LVV_DO_LOUDER) lvv_mark(l, x - 1, y - r + 1, 3, r * 2 - 1);
+    } else if (what == LVV_DO_FULL) { /* four corners, pointing out, or in when it is full already */
+        int far = r + 2, arm = r - 1;
+        for (int i = 0; i < 4; i++) {
+            int right = i & 1, low = i >> 1, cx = right ? x + far - 2 : x - far, cy = low ? y + far - 2 : y - far;
+            if (lvv_p.full) cx += right ? 1 - arm : arm - 1, cy += low ? 1 - arm : arm - 1;
+            bool to_right = right == (int)lvv_p.full, down = low == (int)lvv_p.full;
+            lvv_mark(l, to_right ? cx : cx + 2 - arm, cy, arm, 2);
+            lvv_mark(l, cx, down ? cy : cy + 2 - arm, 2, arm);
+        }
+    }
+}
+
+/* With `text` it is a word, without it a sign. Gives back the word, or the button when it has a sign. */
 static lv_obj_t *lvv_button(lv_obj_t *parent, int x, int y, int w, int h, const char *text, intptr_t what)
 {
     lv_obj_t *b = lvv_box(parent, w, h, 0x282c35);
     lv_obj_set_pos(b, x, y);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, what >= LVV_DO_FILM ? 6 : LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(0xff8a1f), LV_STATE_PRESSED);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(b, 4);
     lv_obj_add_event_cb(b, lvv_touch, LV_EVENT_CLICKED, (void *)what);
+    if (!text) {
+        lv_obj_add_event_cb(b, lvv_sign, LV_EVENT_DRAW_POST, (void *)what);
+        return b;
+    }
     lv_obj_t *l = lvv_label(b, text);
     if (l) lv_obj_center(l);
     return l;
+}
+
+/* Tells LVGL that nothing under the film can be seen, so it is not painted first. */
+static void lvv_covers(lv_event_t *e)
+{
+    lv_area_t a;
+    lv_obj_get_coords((lv_obj_t *)lv_event_get_target(e), &a);
+    const lv_area_t *want = lv_event_get_cover_area(e);
+    if (lvv_p.front && want->x1 >= a.x1 && want->y1 >= a.y1 && want->x2 <= a.x2 && want->y2 <= a.y2) lv_event_set_cover_res(e, LV_COVER_RES_COVER);
 }
 
 static void lvv_paint(lv_event_t *e)
@@ -2453,6 +2661,7 @@ static void lvv_build(lv_obj_t *panel)
     lv_obj_remove_flag(lvv_p.screen, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_center(lvv_p.screen);
     lv_obj_add_event_cb(lvv_p.screen, lvv_paint, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(lvv_p.screen, lvv_covers, LV_EVENT_COVER_CHECK, NULL);
 
     lvv_p.list = lvv_box(lvv_p.root, w, h, 0x14161b);
     lv_obj_add_flag(lvv_p.list, LV_OBJ_FLAG_SCROLLABLE);
@@ -2465,37 +2674,66 @@ static void lvv_build(lv_obj_t *panel)
         lv_obj_center(lvv_p.note);
     }
 
-    /* Over the film: the way back and what is playing at the top, the rest at the bottom. */
-    int row = h >= 200 ? 34 : 24, gap = 4, back = w >= 200 ? 72 : 48;
-    lvv_p.top = lvv_box(lvv_p.root, w, row + gap * 2, 0x14161b);
-    lvv_button(lvv_p.top, gap, gap, back, row, "Back", 1);
+    /* Over the film: what is playing at the top, the big buttons in the middle, the line and the rest at the bottom. */
+    bool big = w >= 200 && h >= 200;
+    int side = big ? 40 : 28, gap = big ? 6 : 3, strip = side + gap * 2, line = big ? 28 : 20;
+    lvv_p.top = lvv_box(lvv_p.root, w, strip, 0x14161b);
+    lv_obj_set_style_bg_opa(lvv_p.top, LV_OPA_70, 0);
+    lvv_button(lvv_p.top, gap, gap, side, side, NULL, LVV_DO_FILMS);
     lvv_p.title = lvv_label(lvv_p.top, "");
-    lvv_p.time = lvv_label(lvv_p.top, "");
 #if LV_USE_LABEL
     lv_label_set_long_mode(lvv_p.title, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(lvv_p.title, w - back - gap * 4, lv_font_get_line_height(lv_obj_get_style_text_font(lvv_p.title, LV_PART_MAIN)));
-    lv_obj_set_pos(lvv_p.title, back + gap * 3, 4);
-    lv_obj_align(lvv_p.time, LV_ALIGN_BOTTOM_LEFT, back + gap * 3, -4);
+    lv_obj_set_size(lvv_p.title, w - side - gap * 4, lv_font_get_line_height(lv_obj_get_style_text_font(lvv_p.title, LV_PART_MAIN)));
+    lv_obj_align(lvv_p.title, LV_ALIGN_LEFT_MID, side + gap * 3, 0);
 #endif
 
-    bool wide = w >= 300; /* room for all five buttons in one row */
-    int each = wide ? (w - gap * 6) / 5 : (w - gap * 4) / 3, half = (w - gap * 3) / 2, y = 24;
-    lvv_p.bar = lvv_box(lvv_p.root, w, y + (wide ? 1 : 2) * (row + gap), 0x14161b);
+    int most = big ? 68 : 40, small = big ? 50 : 32, apart = w >= 300 ? 34 : big ? 18 : 8;
+    lvv_p.middle = lvv_box(lvv_p.root, most + (small + apart) * 2, most, 0x000000);
+    lv_obj_set_style_bg_opa(lvv_p.middle, LV_OPA_TRANSP, 0);
+    lv_obj_remove_flag(lvv_p.middle, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(lvv_p.middle, LV_ALIGN_CENTER, 0, (strip - (line + strip)) / 2);
+    lvv_button(lvv_p.middle, 0, (most - small) / 2, small, small, "-10", LVV_DO_BACK);
+    lvv_p.play_button = lvv_button(lvv_p.middle, small + apart, 0, most, most, NULL, LVV_DO_PAUSE);
+    lvv_button(lvv_p.middle, small + apart * 2 + most, (most - small) / 2, small, small, "+10", LVV_DO_ON);
+
+    lvv_p.bar = lvv_box(lvv_p.root, w, line + strip, 0x14161b);
+    lv_obj_set_style_bg_opa(lvv_p.bar, LV_OPA_70, 0);
     lv_obj_align(lvv_p.bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lvv_p.track = lvv_box(lvv_p.bar, w - gap * 4, y, 0x14161b); /* tall, so a finger finds it */
-    lv_obj_set_pos(lvv_p.track, gap * 2, 0);
+    int edge = big ? 14 : 8, thick = big ? 6 : 4, dot = big ? 16 : 10;
+    lvv_p.track = lvv_box(lvv_p.bar, w - edge * 2, line, 0x000000); /* tall, so a finger finds it */
+    lv_obj_set_style_bg_opa(lvv_p.track, LV_OPA_TRANSP, 0);
+    lv_obj_set_pos(lvv_p.track, edge, 0);
     lv_obj_add_flag(lvv_p.track, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(lvv_p.track, lvv_touch, LV_EVENT_CLICKED, (void *)7);
-    lv_obj_t *groove = lvv_box(lvv_p.track, w - gap * 4, 6, 0x3a3f4b);
-    lv_obj_remove_flag(groove, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_center(groove);
-    lvv_p.line = lvv_box(groove, 0, 6, 0xff8a1f);
-    lv_obj_remove_flag(lvv_p.line, LV_OBJ_FLAG_CLICKABLE);
-    lvv_button(lvv_p.bar, gap, y, each, row, "-10", 2);
-    lvv_p.pause_text = lvv_button(lvv_p.bar, gap * 2 + each, y, each, row, "Pause", 3);
-    lvv_button(lvv_p.bar, gap * 3 + each * 2, y, each, row, "+10", 4);
-    lvv_button(lvv_p.bar, wide ? gap * 4 + each * 3 : gap, wide ? y : y + row + gap, wide ? each : half, row, "Vol -", 5);
-    lvv_button(lvv_p.bar, wide ? gap * 5 + each * 4 : gap * 2 + half, wide ? y : y + row + gap, wide ? each : half, row, "Vol +", 6);
+    lv_obj_add_flag(lvv_p.track, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_ext_click_area(lvv_p.track, 6);
+    lv_obj_add_event_cb(lvv_p.track, lvv_drag, LV_EVENT_ALL, NULL);
+    lv_obj_t *groove = lvv_box(lvv_p.track, w - edge * 2, thick, 0x4a5060);
+    lvv_p.line = lvv_box(lvv_p.track, 0, thick, 0xff8a1f);
+    lvv_p.knob = lvv_box(lvv_p.track, dot, dot, 0xff8a1f);
+    lv_obj_t *parts[3] = { groove, lvv_p.line, lvv_p.knob };
+    for (int i = 0; i < 3; i++) {
+        lv_obj_remove_flag(parts[i], LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_radius(parts[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_align(parts[i], LV_ALIGN_LEFT_MID, i == 2 ? -dot / 2 : 0, 0);
+    }
+    lvv_button(lvv_p.bar, gap, line + gap, side, side, NULL, LVV_DO_QUIETER);
+    int loud = w >= 300 ? 34 : 0; /* on a wide panel, how loud it is stands between the two */
+    lvv_button(lvv_p.bar, gap * 2 + side + loud, line + gap, side, side, NULL, LVV_DO_LOUDER);
+    lvv_p.loud = loud ? lvv_label(lvv_p.bar, "") : NULL;
+    lvv_p.full_button = lvv_button(lvv_p.bar, w - gap - side, line + gap, side, side, NULL, LVV_DO_FULL);
+    lvv_p.time = lvv_label(lvv_p.bar, "");
+#if LV_USE_LABEL
+    if (lvv_p.loud) {
+        lv_obj_set_width(lvv_p.loud, loud + gap);
+        lv_obj_set_style_text_align(lvv_p.loud, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(lvv_p.loud, LV_ALIGN_BOTTOM_LEFT, gap + side, -(strip - lv_font_get_line_height(lv_obj_get_style_text_font(lvv_p.loud, LV_PART_MAIN))) / 2);
+    }
+    int left = gap * 3 + side * 2 + loud, wide = w - gap * 2 - side - left;
+    lv_obj_set_width(lvv_p.time, wide);
+    lv_obj_set_style_text_align(lvv_p.time, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(lvv_p.time, LV_ALIGN_BOTTOM_LEFT, left, -(strip - lv_font_get_line_height(lv_obj_get_style_text_font(lvv_p.time, LV_PART_MAIN))) / 2);
+#endif
+    lvv_p.held_ms = -1;
     lvv_buttons(false);
 }
 
@@ -2506,7 +2744,7 @@ static void lvv_show_list(void)
     int w = lv_obj_get_width(lvv_p.list), row = 44;
     xSemaphoreTake(lvv_p.lock, portMAX_DELAY);
     for (uint32_t i = 0; i < lvv_p.film_count; i++) {
-        lv_obj_t *l = lvv_button(lvv_p.list, 6, 6 + (int)i * (row + 6), w - 12, row, lvv_p.films[i].name, 100 + (intptr_t)i);
+        lv_obj_t *l = lvv_button(lvv_p.list, 6, 6 + (int)i * (row + 6), w - 12, row, lvv_p.films[i].name, LVV_DO_FILM + (intptr_t)i);
 #if LV_USE_LABEL
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_set_size(l, w - 28, lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
@@ -2517,43 +2755,83 @@ static void lvv_show_list(void)
     xSemaphoreGive(lvv_p.lock);
 }
 
-/* Copies what changed from the player's picture to the one LVGL draws. */
+static void lvv_no_front(void)
+{
+    free(lvv_p.front);
+    free(lvv_p.room);
+    lvv_p.front = NULL;
+    lvv_p.room = NULL;
+    lvv_p.front_size = 0;
+}
+
+/* Works out how big the film is drawn, and gets the memory for it. */
+static void lvv_size_up(const lvv_t *f)
+{
+    lvv_p.film_w = f->w;
+    lvv_p.film_h = f->h;
+    lvv_p.fit_full = lvv_p.full;
+    lvv_p.fit = lvv_fit(f->w, f->h, (int)lvv_p.panel_w, (int)lvv_p.panel_h, lvv_p.fit_full);
+    size_t panel = (size_t)lvv_p.panel_w * lvv_p.panel_h * 2, film = (size_t)f->w * f->h * 2;
+    if (lvv_p.front_size != panel) {
+        lvv_no_front();
+        lvv_p.room = (uint32_t *)heap_caps_malloc_prefer(lvv_p.panel_w * 8, 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        lvv_p.front = lvv_p.room ? (uint16_t *)lvv_big(panel) : NULL;
+        if (lvv_p.front) lvv_p.front_size = panel;
+        else { /* a big panel and little memory: its own size will have to do */
+            lvv_p.front = (uint16_t *)lvv_big(film);
+            lvv_p.front_size = lvv_p.front ? film : 0;
+            lvv_p.fit = lvv_fit(f->w, f->h, f->w, f->h, false);
+        }
+    }
+    lvv_p.no_room = !lvv_p.front;
+    memset(&lvv_p.image, 0, sizeof(lvv_p.image));
+    lvv_p.image.header.magic = LV_IMAGE_HEADER_MAGIC;
+    lvv_p.image.header.cf = LV_COLOR_FORMAT_RGB565;
+    lvv_p.image.header.w = (uint32_t)lvv_p.fit.w;
+    lvv_p.image.header.h = (uint32_t)lvv_p.fit.h;
+    lvv_p.image.header.stride = (uint32_t)lvv_p.fit.w * 2;
+    lvv_p.image.data = (const uint8_t *)lvv_p.front;
+    lvv_p.image.data_size = (uint32_t)lvv_p.fit.w * (uint32_t)lvv_p.fit.h * 2;
+    lv_obj_set_size(lvv_p.screen, lvv_p.fit.w, lvv_p.fit.h);
+    lv_obj_center(lvv_p.screen);
+    lv_obj_update_layout(lvv_p.screen);
+    lv_obj_invalidate(lvv_p.root);
+}
+
+/* Copies what changed from the player's picture to the one LVGL draws, enlarged to fit the panel. */
 static void lvv_take_picture(void)
 {
     if (!lvv_swap(&lvv_p.picture, 1, 2)) return;
+    int64_t begun_at = esp_timer_get_time();
     lvv_t *f = lvv_p.f;
-    size_t size = (size_t)f->w * f->h * 2;
-    if (size != lvv_p.front_size || f->w != lvv_p.image.header.w) {
-        free(lvv_p.front);
-        lvv_p.front = (uint16_t *)lvv_big(size);
-        lvv_p.front_size = lvv_p.front ? size : 0;
-        memset(&lvv_p.image, 0, sizeof(lvv_p.image));
-        lvv_p.image.header.magic = LV_IMAGE_HEADER_MAGIC;
-        lvv_p.image.header.cf = LV_COLOR_FORMAT_RGB565;
-        lvv_p.image.header.w = f->w;
-        lvv_p.image.header.h = f->h;
-        lvv_p.image.header.stride = f->w * 2;
-        lvv_p.image.data = (const uint8_t *)lvv_p.front;
-        lvv_p.image.data_size = (uint32_t)size;
-        lv_obj_set_size(lvv_p.screen, f->w, f->h);
-        lv_obj_center(lvv_p.screen);
-        lv_obj_update_layout(lvv_p.screen);
+    if (!lvv_p.front || f->w != lvv_p.film_w || f->h != lvv_p.film_h || lvv_p.full != lvv_p.fit_full) {
+        lvv_size_up(f);
         for (int row = 0; row < f->h / 16; row++) lvv_p.x1[row] = 0, lvv_p.x2[row] = f->w;
     }
-    lv_area_t all, a;
+    lv_area_t all, a, sum = { 0, 0, -1, -1 };
     lv_obj_get_coords(lvv_p.screen, &all);
     for (int row = 0; lvv_p.front && row < f->h / 16; row++) {
-        int x1 = lvv_p.x1[row], x2 = lvv_p.x2[row];
-        if (x1 >= x2) continue;
-        for (int y = row * 16; y < row * 16 + 16; y++) memcpy(lvv_p.front + y * f->w + x1, f->pixels + y * f->w + x1, (size_t)(x2 - x1) * 2);
-        a.x1 = all.x1 + x1;
-        a.x2 = all.x1 + x2 - 1;
-        a.y1 = all.y1 + row * 16;
-        a.y2 = a.y1 + 15;
-        lv_obj_invalidate_area(lvv_p.screen, &a);
+        int part[4] = { lvv_p.x1[row], row * 16, lvv_p.x2[row], row * 16 + 16 };
+        if (part[0] >= part[2]) continue;
+        lvv_enlarge(f->pixels, f->w, f->h, lvv_p.front, &lvv_p.fit, part, lvv_p.room);
         lvv_p.x1[row] = 0xffff;
         lvv_p.x2[row] = 0;
+        if (part[0] >= part[2] || part[1] >= part[3]) continue; /* in the part that is cut off */
+        a.x1 = all.x1 + part[0];
+        a.x2 = all.x1 + part[2] - 1;
+        a.y1 = all.y1 + part[1];
+        a.y2 = all.y1 + part[3] - 1;
+        /* For every piece LVGL goes through all it has on the screen, which costs as much as thousands of pixels. So rows are put together. */
+        lv_area_t both = { LV_MIN(a.x1, sum.x1), LV_MIN(a.y1, sum.y1), LV_MAX(a.x2, sum.x2), LV_MAX(a.y2, sum.y2) };
+        if (sum.x2 < 0) sum = a;
+        else if (lv_area_get_size(&both) < lv_area_get_size(&sum) + lv_area_get_size(&a) + LVV_WASTE) sum = both;
+        else {
+            lv_obj_invalidate_area(lvv_p.screen, &sum);
+            sum = a;
+        }
     }
+    if (sum.x2 >= 0) lv_obj_invalidate_area(lvv_p.screen, &sum);
+    lvv_p.copy_us += (uint32_t)(esp_timer_get_time() - begun_at);
     __atomic_store_n(&lvv_p.picture, 0, __ATOMIC_RELEASE);
 }
 
@@ -2592,7 +2870,7 @@ void lvv_player_run(lv_obj_t *panel, const lvv_player_setup_t *setup)
     /* The card was pulled out. LCD Wizard is about to let go of it, so ours must be closed first. */
     if (card_going && card_going() && !lvv_p.card_out) {
         lvv_p.card_out = true;
-        for (int i = 0; i < 300 && (lvv_p.card_busy || lvv_p.file > 0); i++) vTaskDelay(pdMS_TO_TICKS(10) + 1);
+        for (int i = 0; i < 300 && (lvv_p.card_busy || lvv_p.card_listing || lvv_p.file > 0); i++) vTaskDelay(pdMS_TO_TICKS(10) + 1);
     }
     if (!panel) return;
     bool works = lvv_begin(setup);
@@ -2612,9 +2890,7 @@ void lvv_player_run(lv_obj_t *panel, const lvv_player_setup_t *setup)
     last = lv_tick_get();
     bool film = lvv_p.active;
     if (!film && lvv_p.front) {
-        free(lvv_p.front);
-        lvv_p.front = NULL;
-        lvv_p.front_size = 0;
+        lvv_no_front();
         lv_obj_invalidate(lvv_p.screen);
     }
     if (!film && lvv_p.shown_version != lvv_p.films_version) lvv_show_list();
@@ -2622,17 +2898,23 @@ void lvv_player_run(lv_obj_t *panel, const lvv_player_setup_t *setup)
     bool list = !film && lvv_p.film_count && status < LVV_NO_MEMORY;
     lvv_hide(lvv_p.list, film || !list);
     static char shown[16];
+    static bool was_paused;
     if (film && strcmp(shown, lvv_p.film) != 0) { /* a film has just begun: show that there are buttons */
         strncpy(shown, lvv_p.film, sizeof(shown) - 1);
         xSemaphoreTake(lvv_p.lock, portMAX_DELAY);
         for (uint32_t i = 0; i < lvv_p.film_count; i++) if (strcmp(lvv_p.films[i].id, shown) == 0) lvv_text(lvv_p.title, lvv_p.films[i].name);
         xSemaphoreGive(lvv_p.lock);
-        lvv_p.touched = lv_tick_get();
+        lvv_p.held_ms = -1;
         lvv_buttons(true);
+        lvv_p.touched = lv_tick_get();
     }
     if (!film) shown[0] = 0;
     else if (lvv_p.waiting || !lvv_p.playing) lvv_p.touched = lv_tick_get(); /* the time to read them starts with the picture */
     if (!film || (!lvv_p.paused && lv_tick_elaps(lvv_p.touched) > 4000)) lvv_buttons(false);
+    if (was_paused != lvv_p.paused) {
+        was_paused = lvv_p.paused;
+        lv_obj_invalidate(lvv_p.play_button);
+    }
     const char *note = film ? (lvv_p.waiting || !lvv_p.playing ? "Loading" : "")
         : list ? ""
         : status == LVV_NO_WIFI ? "Waiting for Wi-Fi, or an SD card with films"
@@ -2645,13 +2927,18 @@ void lvv_player_run(lv_obj_t *panel, const lvv_player_setup_t *setup)
         : lvv_p.films_version ? "No films for this size of panel yet" : "Loading";
     lvv_text(lvv_p.note, note);
     if (film && !lv_obj_has_flag(lvv_p.bar, LV_OBJ_FLAG_HIDDEN)) {
-        uint32_t s = lvv_p.now_ms / 1000, all = lvv_p.length_ms / 1000;
+        if (lvv_p.held && lv_tick_elaps(lvv_p.held) > 1000) lvv_p.held = 0, lvv_p.held_ms = -1; /* the film has got there by now */
+        uint32_t ms = lvv_p.held_ms >= 0 ? (uint32_t)lvv_p.held_ms : lvv_p.now_ms, s = ms / 1000, all = lvv_p.length_ms / 1000;
         char t[48];
-        if (all) snprintf(t, sizeof(t), "%lu:%02lu of %lu:%02lu   Vol %ld", (unsigned long)(s / 60), (unsigned long)(s % 60), (unsigned long)(all / 60), (unsigned long)(all % 60), (long)lvv_p.volume);
-        else snprintf(t, sizeof(t), "Vol %ld", (long)lvv_p.volume);
+        if (all) snprintf(t, sizeof(t), "%lu:%02lu / %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60), (unsigned long)(all / 60), (unsigned long)(all % 60));
+        else snprintf(t, sizeof(t), "Live");
         lvv_text(lvv_p.time, t);
-        lvv_text(lvv_p.pause_text, lvv_p.paused ? "Play" : "Pause");
-        lv_obj_set_width(lvv_p.line, all ? (int32_t)((uint64_t)lv_obj_get_width(lvv_p.track) * s / all) : 0);
+        snprintf(t, sizeof(t), "%ld", (long)lvv_p.volume);
+        lvv_text(lvv_p.loud, t);
+        int32_t x = lvv_p.length_ms ? (int32_t)((uint64_t)lv_obj_get_width(lvv_p.track) * (ms < lvv_p.length_ms ? ms : lvv_p.length_ms) / lvv_p.length_ms) : 0;
+        lv_obj_set_width(lvv_p.line, x);
+        lv_obj_align(lvv_p.knob, LV_ALIGN_LEFT_MID, x - lv_obj_get_width(lvv_p.knob) / 2, 0);
+        lvv_hide(lvv_p.knob, !lvv_p.length_ms);
     }
 }
 
@@ -2663,6 +2950,7 @@ void lvv_player_pause(bool pause) { (void)pause; }
 void lvv_player_skip(int seconds) { (void)seconds; }
 void lvv_player_volume(int percent) { (void)percent; }
 void lvv_player_stop(void) {}
+void lvv_player_full(bool full) { (void)full; }
 
 #endif
 
@@ -12512,6 +12800,8 @@ void test_film(test_film_t *f)
     f->length_ms = lvv_p.length_ms;
     f->ahead_ms = lvv_p.active && lvv_p.received_ms > lvv_p.now_ms ? lvv_p.received_ms - lvv_p.now_ms : 0;
     f->late = lvv_p.late;
+    f->unpack_us = lvv_p.unpack_us;
+    f->copy_us = lvv_p.copy_us;
     f->computer = lvv_p.found && lvv_p.status == LVV_READY;
     f->bad_code = lvv_p.status == LVV_BAD_CODE;
 }

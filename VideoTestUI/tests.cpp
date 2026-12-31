@@ -89,7 +89,7 @@ static bool test_card(uint32_t ms)
         stage = 1;
     }
     int s = card_film_state();
-    if (s == FILM_COPYING && ms < 120000) {
+    if (s == FILM_COPYING && ms < 240000) {
         char t[60];
         snprintf(t, sizeof(t), "Copying the test film to the card: %d%%", card_film_percent());
         page_say(t, 0);
@@ -102,6 +102,7 @@ static bool test_card(uint32_t ms)
     uint32_t r = card_film_read_speed(&same), w = card_film_write_speed();
     char written[40] = "";
     if (w) snprintf(written, sizeof(written), ", writes %lu KB a second", (unsigned long)w);
+    if (card_film_older()) return done(RESULT_CHECK, "The card works, but the new test film would not go on it, so the older one is used. Copy media/bunny.lvv to its films folder with your computer. Reads %lu KB a second. %s", (unsigned long)r, card_report());
     // The test film needs about 130 KB a second.
     return done(same && r > 300 ? RESULT_PASS : RESULT_CHECK, "%s. Reads %lu KB a second%s. Films need about 130. %s", same ? "Copied and checked" : "What came back was not the same", (unsigned long)r, written, card_report());
 }
@@ -126,7 +127,7 @@ static bool test_sound(uint32_t ms, int which)
     return done(good ? RESULT_PASS : RESULT_CHECK, "%lu Hz, played %lu.%lu s, %lu gaps", (unsigned long)rate, (unsigned long)(played / 1000), (unsigned long)(played % 1000 / 100), (unsigned long)gaps);
 }
 
-static uint32_t f_now, f_late;
+static uint32_t f_now, f_late, f_unpack, f_copy;
 static char f_id[16], f_name[64];
 
 static bool find(bool on_card, uint32_t ms, uint32_t wait, bool *gave_up)
@@ -154,6 +155,8 @@ static bool watch_film(uint32_t ms, bool on_card)
         if (f.active && strcmp(f.id, f_id) == 0 && !f.loading && f.now_ms > 1000) { // not the film before it, still closing
             f_now = f.now_ms;
             f_late = f.late;
+            f_unpack = f.unpack_us;
+            f_copy = f.copy_us;
             meter();
             stage = 2;
         } else if (ms > 15000) return done(RESULT_CHECK, "It did not start");
@@ -165,9 +168,14 @@ static bool watch_film(uint32_t ms, bool on_card)
     uint32_t late = f.late - f_late;
     bool good = abs(off) < 600 && f.sound && late < 10;
     char wifi[24] = "";
+    uint32_t n = screen_count.pictures - m_screen.pictures;
+    if (!n) n = 1;
+    uint32_t copy = (f.copy_us - f_copy) / n / 1000, sent = (screen_count.sent_us - m_screen.sent_us) / n / 1000, all = m_busy / n / 1000;
+    char each[90];
+    snprintf(each, sizeof(each), ". Each picture: unpack %lu ms, copy %lu, draw %lu, send %lu", (unsigned long)((f.unpack_us - f_unpack) / n / 1000), (unsigned long)copy, (unsigned long)(all > copy + sent ? all - copy - sent : 0), (unsigned long)sent);
     if (!on_card) snprintf(wifi, sizeof(wifi), ", Wi-Fi %d dBm", wifi_setup_signal());
-    return done(good ? RESULT_PASS : RESULT_CHECK, "%s: %lu pictures a second, %lu skipped, sound %s, %lu.%lu s in hand, %lu%% busy%s%s", f_name, (unsigned long)drawn(), (unsigned long)late, f.sound ? "on" : "OFF",
-                (unsigned long)(f.ahead_ms / 1000), (unsigned long)(f.ahead_ms % 1000 / 100), (unsigned long)busy(), wifi, abs(off) < 600 ? "" : ", NOT keeping time");
+    return done(good ? RESULT_PASS : RESULT_CHECK, "%s: %lu pictures a second, %lu skipped, sound %s, %lu.%lu s in hand, %lu%% busy%s%s%s", f_name, (unsigned long)drawn(), (unsigned long)late, f.sound ? "on" : "OFF",
+                (unsigned long)(f.ahead_ms / 1000), (unsigned long)(f.ahead_ms % 1000 / 100), (unsigned long)busy(), wifi, abs(off) < 600 ? "" : ", NOT keeping time", each);
 }
 
 static bool test_film_card(uint32_t ms)
@@ -239,7 +247,7 @@ static bool test_stream(uint32_t ms)
     test_film(&f);
     if (!wifi_setup_online()) return ms > 15000 ? done(RESULT_CHECK, "%s", wifi_setup_say()) : false;
     if (f.bad_code) return done(RESULT_CHECK, "The computer does not know this board. Compile it again on the computer with the Library");
-    if (!f.computer) return ms > 15000 ? done(RESULT_CHECK, "On your Wi-Fi, but no answer from the computer. Is start_streaming.py running on it?") : false;
+    if (!f.computer) return ms > 15000 ? done(RESULT_CHECK, "On your Wi-Fi, but no answer from the computer. Is the encoder running on it?") : false;
     return watch_film(ms, false);
 }
 

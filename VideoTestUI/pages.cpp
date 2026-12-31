@@ -343,7 +343,7 @@ static void poll_stream(void)
     tell(!wifi_setup_online() ? wifi_setup_say()
         : f.bad_code ? "Your computer does not know this board.\n\nCompile and flash this again on that same computer."
         : f.computer ? "Connected to your computer.\n\nThere is no film in its Library for this screen yet."
-        : "On your Wi-Fi. Looking for your computer...\n\nRun start_streaming.py on it, and leave it open.");
+        : "On your Wi-Fi. Looking for your computer...\n\nStart the encoder on it, and leave it open.");
 }
 
 // ---- Results ----

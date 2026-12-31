@@ -29,12 +29,23 @@ def code():
         write(d)
     return d["code"]
 
-FILM = json.loads((Path(__file__).parent / "film.json").read_text())
+OLDER = ("d3ce58d6a064", "f0c43e77974f", "e88a4cd37d18")  # the same test film as earlier versions made it
 
-def add_film(here):
+def add_film(film, here):
+    """Adds the test film once. If you delete it, it stays deleted."""
+    done = folder() / "test_film.txt"
+    if done.is_file() and done.read_text() == film["id"]:
+        return
     d = read()
-    folder().mkdir(parents=True, exist_ok=True)
-    for kind in ("lvv", "jpg"):
-        shutil.copyfile(here / f"film.{kind}", folder() / f"{FILM['id']}.{kind}")
-    d["films"] = [f for f in d.get("films", []) if f.get("id") != FILM["id"]] + [FILM]
-    write(d)
+    films = [f for f in d.get("films", []) if f.get("id") not in OLDER]
+    if not any(f.get("id") == film["id"] for f in films):
+        folder().mkdir(parents=True, exist_ok=True)
+        for kind in ("lvv", "jpg"):
+            shutil.copyfile(here / f"film.{kind}", folder() / f"{film['id']}.{kind}")
+        films.append(film)
+    code()
+    write({**read(), "films": films})
+    done.write_text(film["id"])
+    for old in OLDER:
+        for kind in ("lvv", "jpg"):
+            (folder() / f"{old}.{kind}").unlink(missing_ok=True)

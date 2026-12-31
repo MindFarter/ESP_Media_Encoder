@@ -27,7 +27,7 @@ The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](h
 
 ![The Audio page, with an album ready for an SD card](docs/audio.png)
 
-**Version 0.0.6. It works on a real ESP32-S3.** Animations, sounds, films from an SD card and films over Wi-Fi all passed on a real board: 13 tests out of 13. See [Tested on a real board](#tested-on-a-real-board), and [test your own board](VideoTestUI/README.md) before you build anything.
+**Version 0.1.1. It works on a real ESP32-S3.** Animations, sounds, films from an SD card and films over Wi-Fi all play on a real board. See [Tested on a real board](#tested-on-a-real-board), and [test your own board](VideoTestUI/README.md) before you build anything.
 
 ## Contents
 
@@ -49,7 +49,7 @@ The film in the picture is Big Buck Bunny, (c) Blender Foundation, [CC BY 3.0](h
 
 ## Tested on a real board
 
-This is a working project. On 28 December 2026, every test passed on this hardware:
+This is a working project. Version 0.1.1 was tested on this hardware on 31 December 2026:
 
 | Part | Used in the test |
 | --- | --- |
@@ -58,27 +58,35 @@ This is a working project. On 28 December 2026, every test passed on this hardwa
 | SD card | 32 GB, in the screen's own slot, sharing its wires with the screen |
 | Sound | PCM5102A I2S DAC |
 
+![A film filling the whole screen of the real board](VideoTestUI/photos/full-screen-film.jpg)
+
+**[Watch a film play on the board](VideoTestUI/photos/full-screen-film.mp4)** (12 seconds, no sound). The film was streamed over Wi-Fi and fills the screen. The camera makes it look paler and less sharp than it is.
+
 | Test | Result | What the board measured |
 | --- | --- | --- |
-| Board | ✅ Pass | 86 KB of internal memory and 1859 KB of PSRAM free |
-| SD card | ✅ Pass | A file copied and checked. Reads 1465 KB a second; films need about 130 |
-| Icons | ✅ Pass | 11 animated icons at once, screen drawn 52 times a second, board 49% busy |
-| Large animation, 200x200 | ✅ Pass | Each picture unpacks in 10 ms, 41 ms at worst. It has 83 ms |
+| Board | ✅ Pass | 76 KB of internal memory and 1859 KB of PSRAM free |
+| SD card | ✅ Pass | A film copied and checked. Reads 1516 KB a second, writes 1260; films need about 130 |
+| Icons | ✅ Pass | 11 animated icons at once, screen drawn 54 times a second, board 47% busy |
+| Large animation, 200x200 | ✅ Pass | Each picture unpacks in 10 ms, 42 ms at worst. It has 83 ms |
 | Full-screen animation, 320x240 | ✅ Pass | Each picture unpacks in 11 ms, 36 ms at worst. It has 125 ms |
 | Button click | ✅ Pass | 22050 Hz |
 | MP3, 256 kbps | ✅ Pass | 48000 Hz, 1 gap in 5.9 seconds |
-| MP3, variable | ✅ Pass | 48000 Hz, 1 gap in 5.9 seconds |
+| MP3, variable | ✅ Pass | 48000 Hz, 2 gaps in 5.9 seconds |
 | FLAC, lossless | ✅ Pass | 48000 Hz, 1 gap in 5.9 seconds |
-| Film from the SD card | ✅ Pass | 14 pictures a second with sound, 0 skipped, board 88% busy |
+| Film from the SD card, 320x176 | ✅ Pass | 14 pictures a second with sound, 0 skipped, board 94% busy |
 | Music, then a film | ✅ Pass | The music stopped and the film took over the sound chip |
 | Pause and skip | ✅ Pass | Paused, skipped 15 seconds, carried on playing |
-| Film over Wi-Fi | ✅ Pass | 11 pictures a second with sound, 3 skipped, 18.9 seconds loaded ahead, board 13% busy |
+| Film over Wi-Fi, 320x240 | ⚠️ Check | It plays with sound, 4.9 seconds loaded ahead, but at 9 pictures a second with 13 skipped. The test allows 9 skipped |
 
-The 13 tests were run with the film player from v0.0.5, with extra buttons. Version 0.0.6 is now running with a real board too.
+A film that fills all 320x240 pixels is the most this board can be asked for. A wide film is easier, because it has fewer pixels: with v0.0.8, one of 320x128 ran at 15 pictures a second, and was still playing well after 45 minutes with steady power.
+
+All 13 tests passed with v0.0.7, when the film over Wi-Fi was a smaller one: [watch those results on the board](VideoTestUI/photos/results.mp4), or read [that log](VideoTestUI/TEST_RESULTS_v0.0.7.txt).
+
+![The board with its screen, SD card and sound chip](VideoTestUI/photos/everything-connected.jpg)
 
 ### A full film over Wi-Fi
 
-A 28-minute film was streamed to the same board over Wi-Fi, with the board running from a battery pack. The sound was crisp and clear, and stayed perfectly in sync with the picture for the full 28 minutes. Very dark scenes can look slightly blocky.
+A 28-minute film was streamed to the same board over Wi-Fi, with the board running from a battery pack. The sound was crisp and clear, and stayed perfectly in sync with the picture for the full 28 minutes. Very dark scenes looked slightly blocky. Newer versions improve this: [encode the film again](#dark-and-smooth-scenes) to see it.
 
 ### Power
 
@@ -126,32 +134,25 @@ Try the example yourself: drop [`examples/catfish.gif`](examples/catfish.gif) in
 
 ## Install
 
-You need Rust 1.88 or newer. You also need FFmpeg for videos, films, cameras and music; GIFs and pictures work without it.
-
-On Ubuntu, check what you already have:
+Download the project, open a terminal in its folder, and run:
 
 ```
-cargo --version
-ffmpeg -version
+python3 start.py
 ```
 
-If FFmpeg is missing:
+Your browser opens at `http://localhost:8565`. Leave the terminal open while you use it. Press `Ctrl+C` in it to stop.
+
+**On Linux (64-bit)** it is ready to run, with nothing to build. **On Windows or a Mac**, install Rust 1.89 or newer from [rustup.rs](https://rustup.rs) first. It then builds itself the first time, which takes a few minutes.
+
+You also need FFmpeg for videos, films, cameras and music. GIFs and pictures work without it. On Ubuntu:
 
 ```
 sudo apt install ffmpeg
 ```
 
-If Rust is missing or older than 1.88, install it from [rustup.rs](https://rustup.rs).
+To build it yourself on any computer, run `cargo run --release` instead.
 
-Then download and start the encoder:
-
-```
-git clone https://github.com/MindFarter/ESP_Media_Encoder.git
-cd ESP_Media_Encoder
-cargo run --release
-```
-
-The first start takes a minute or two while it builds. After that it starts straight away. Your browser opens at `http://localhost:8565`. Press `Ctrl+C` in the terminal to stop it.
+A one-minute test film is put in your Library the first time. Delete it if you do not want it: it does not come back.
 
 If you used this when it was called ESP_Video_Encoder, your films, icons and boards' code are moved over the first time you start it.
 
@@ -243,9 +244,9 @@ A film can play from the board's SD card, or stay on your computer and be stream
 
 ### 1. Add a film
 
-Open the **Films** tab. Set your panel's width and height first, then add a film in any of these ways:
+Open the **Films** tab. Check your panel's width and height first. When a board is on and has found this computer, its size is filled in for you. Then add a film in any of these ways:
 
-- **Choose a film**, or drop one on the page.
+- **Choose a film**, or drop one on the page. MP4, MKV, WebM, MOV, AVI and `.vav` all work.
 - Paste **a link that goes straight to a video file**. Press **Look at it** to see its length and size before anything is fetched. Links to pages that show a video do not work.
 - Type **where the film is on this computer**. It is not copied, so this suits big files.
 - **Watch a folder.** New films in it are added by themselves.
@@ -259,7 +260,7 @@ Each film is made once to fit your panel, then it is ready for any number of boa
 | Quality | **Smaller**, **Balanced** or **Best**. Smaller also gives the board less work |
 | Frames a second | 15 suits most boards |
 
-A two-hour film for a 240-wide panel takes roughly 500 MB to 1 GB on your computer.
+A two-hour film takes roughly 700 MB to 1.5 GB on your computer, depending on the panel and on how much moves.
 
 ### 2. Put the player in LCD Wizard
 
@@ -278,7 +279,22 @@ The same file holds your icon pack too. You do not need to export again when you
 
 ### 3. Play
 
-Your films are listed on the panel. Tap one to play it. Tap the picture for **Pause**, **-10**, **+10**, volume and **Films**.
+Your films are listed on the panel. Tap one to play it.
+
+![The player on a 320x240 screen: the buttons, a film as it is, and the same film full screen](docs/player.png)
+
+Tap the picture to show the buttons. They hide by themselves after 4 seconds.
+
+| Button | What it does |
+| --- | --- |
+| Arrow, top left | Back to your films |
+| Big button in the middle | Pause and play |
+| **-10** and **+10** | Skip 10 seconds |
+| The line | Tap it or drag along it to go anywhere in the film |
+| **-** and **+** | Volume |
+| Corners, bottom right | Full screen. The film fills the panel and its edges are cut off. Press again to see the whole picture |
+
+A small film is always made as big as the panel allows, so films you made for another size do not sit in a small box. For the sharpest picture, make sure **Panel width** and **Panel height** match your screen the way you hold it, such as 320 x 240, before you add the film.
 
 You can also play from the computer. Boards appear under **Boards playing now**, where you can see the place in the film and how much is loaded ahead. Each film has a button to send it to a board. A film you stop carries on from the same place next time, on the board or in the browser.
 
@@ -296,6 +312,21 @@ The films go in a folder called `films`. The board lists them with `SD:` in fron
 If your computer does not show the card, choose **Another folder** and type where it is. Or press **SD card** with no card in, and the file is saved for you to move yourself.
 
 A film on a card can be up to 1.8 GB. That is over two hours for most films on a small panel.
+
+### Dark and smooth scenes
+
+Squares show most in the dark and on smooth things: clouds, sky and sand. The encoder takes extra care there. In real desert scenes with blowing sand, neighbouring blocks match about two and a half times as well in v0.0.8 as in v0.0.7. Colours and fine detail are better too.
+
+- Films made with older versions need to be added again to look better. The board does not need new firmware for this.
+- Films are usually bigger than before, with a third more picture data in most scenes, and about double in sand and sky. Choose **Smaller** if space matters.
+
+Thank you to the forum member who suggested where to look.
+
+### .vav films
+
+Films made with [Vundu_AAV](https://github.com/MindFarter/Vundu_AAV) can be added like any other film. A `.vav` is a much smaller file than most MP4s, so it takes less room on your computer. The board plays the same kind of film whichever you start from, so the board's work does not change.
+
+Links to `.vav` files are not supported yet: download the film first.
 
 ### Cameras
 
@@ -318,6 +349,7 @@ void lvv_player_pause(bool pause);
 void lvv_player_skip(int seconds);
 void lvv_player_volume(int percent);
 void lvv_player_stop(void);
+void lvv_player_full(bool full);
 }
 ```
 
@@ -453,6 +485,8 @@ The `.lva` file format is written up in [docs/FORMAT.md](docs/FORMAT.md). It was
 | Local app | `app/src` | Opens files, keeps the pack and the Library, encodes music, copies to SD cards, serves the page, and streams to boards |
 | Animation engine | `engine` | Does the picture work and makes `.lva` files. The smart compression is in `engine/src/smart.rs` |
 | Board player | `player` | Plays `.lva` files and streamed films on the board, in LVGL 9 |
+| Start | `start.py`, `server` | Starts the encoder. `server` has it ready built for Linux, and the test film |
+| Test firmware | `VideoTestUI` | A ready-made firmware that tries everything on a real board |
 | Tests | `engine/tests`, `tests` | Check that the board shows exactly what the preview showed |
 
 For the full map you can click through, download [docs/floorplan.html](docs/floorplan.html) and open it in a browser. It was made with the Floorplan plugin for Claude Code.
@@ -462,7 +496,7 @@ For the full map you can click through, download [docs/floorplan.html](docs/floo
 | Problem | Fix |
 | --- | --- |
 | "Videos need FFmpeg" | Run `sudo apt install ffmpeg`, then try again |
-| "Port 8565 is busy" | The encoder may already be open at `http://localhost:8565`. Or start it with `cargo run --release -- serve --port 8600` |
+| "Port 8565 is busy" | The encoder may already be open at `http://localhost:8565`. Or stop the other one with `Ctrl+C` |
 | Parts of the drawing vanish | Lower **Strength**, or tick **Only around the outside** |
 | A green edge is left | Raise **Strength** |
 | Colours look wrong | Choose more **Colours** |
@@ -473,7 +507,9 @@ For the full map you can click through, download [docs/floorplan.html](docs/floo
 | The board says "Looking for ESP32_Media_Encoder" | Check that both are on the same network and the encoder is running. On Ubuntu, let boards through the firewall: `sudo ufw allow 8566`. If it still fails, type this computer's address under **If the board cannot find this computer** and export again |
 | The board says "This board is not known" | Its file came from another computer or an older Library. Export `my_animations.cpp` again |
 | "No films for this size of panel yet" | The films were made for a bigger panel. Add them again with this panel's size |
-| A film stutters | Choose **Smaller** quality, fewer **Frames a second**, or a smaller panel |
+| A film stutters | Choose **Smaller** quality, fewer **Frames a second**, or a smaller panel. Full screen sends more to the screen, so try without it too |
+| Dark scenes look blocky | Add the film again with v0.0.8 or newer, or choose **Best** quality |
+| There are black bars | The film is wider or taller than the screen. Press the full-screen button. If bars are on all four sides, export `my_animations.cpp` again |
 | A film stops to load | The Wi-Fi is too slow where the board is. Move it closer, or choose **Smaller** quality |
 | No sound | Check the three pins, then export again |
 | The card's films are not listed | Check that the card is FAT32 and the films are in a folder called `films`. Films made for a bigger panel are left out |

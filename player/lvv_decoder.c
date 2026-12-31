@@ -6,6 +6,16 @@
 #pragma GCC optimize("O2")
 #endif
 
+/* On an ESP32 this runs from the chip's own memory. Both cores share a very small cache for code in flash, and LVGL needs all of it. */
+#ifdef ESP_PLATFORM
+#include <esp_attr.h>
+#define LVV_FAST IRAM_ATTR
+#define LVV_NEAR DRAM_ATTR
+#else
+#define LVV_FAST
+#define LVV_NEAR
+#endif
+
 /* The sums here must match engine/src/jpeg.rs exactly, because the encoder plans on what the board shows. */
 
 static inline uint8_t lvv_byte(int v) { v = v < 0 ? 0 : v; return (uint8_t)(v > 255 ? 255 : v); }
@@ -102,7 +112,7 @@ static inline uint32_t lvv_take(lvv_in_t *s, int n)
     return v;
 }
 
-static int lvv_symbol(lvv_in_t *s, const lvv_codes_t *c)
+static LVV_FAST int lvv_symbol(lvv_in_t *s, const lvv_codes_t *c)
 {
     lvv_fill(s);
     uint32_t q = c->quick[s->bits >> 23];
@@ -152,52 +162,61 @@ static inline int lvv_number(lvv_in_t *s, int n)
     uint32_t o2 = LVV_MUL(s5, 8410) + q2 + p4, o3 = LVV_MUL(s7, 1223) + q1 + p3;
 
 
-/* `rows` says which rows of c hold anything, one bit each. */
-static void lvv_unpack(int32_t *c, uint32_t rows, uint8_t *out, int step)
+#define LVV_DOWN                                                                                                        \
+    s[0] = (int32_t)(e0 + o0 + 512) >> 10, s[56] = (int32_t)(e0 - o0 + 512) >> 10;                                      \
+    s[8] = (int32_t)(e1 + o1 + 512) >> 10, s[48] = (int32_t)(e1 - o1 + 512) >> 10;                                      \
+    s[16] = (int32_t)(e2 + o2 + 512) >> 10, s[40] = (int32_t)(e2 - o2 + 512) >> 10;                                     \
+    s[24] = (int32_t)(e3 + o3 + 512) >> 10, s[32] = (int32_t)(e3 - o3 + 512) >> 10;
+#define LVV_ACROSS                                                                                                      \
+    out[0] = lvv_byte((int32_t)(e0 + o0 + round) >> 17), out[7] = lvv_byte((int32_t)(e0 - o0 + round) >> 17);           \
+    out[1] = lvv_byte((int32_t)(e1 + o1 + round) >> 17), out[6] = lvv_byte((int32_t)(e1 - o1 + round) >> 17);           \
+    out[2] = lvv_byte((int32_t)(e2 + o2 + round) >> 17), out[5] = lvv_byte((int32_t)(e2 - o2 + round) >> 17);           \
+    out[3] = lvv_byte((int32_t)(e3 + o3 + round) >> 17), out[4] = lvv_byte((int32_t)(e3 - o3 + round) >> 17);
+
+/* `rows` and `cols` say which rows and columns of c hold anything, one bit each. Most blocks only use the first four,
+ * and then half of the sums are left out. The answers are the same. */
+static LVV_FAST void lvv_unpack(int32_t *c, uint32_t rows, uint32_t cols, uint8_t *out, int step)
 {
     const uint32_t round = 65536u + (128u << 17);
-    if (rows <= 1 && !(c[1] | c[2] | c[3] | c[4] | c[5] | c[6] | c[7])) {
+    if (rows <= 1 && cols <= 1) {
         uint8_t v = lvv_byte((int32_t)(((uint32_t)c[0] << 14) + round) >> 17);
         for (int y = 0; y < 8; y++, out += step) memset(out, v, 8);
         return;
     }
     for (int x = 0; x < 8; x++) {
         int32_t *s = c + x;
+        if (!(cols >> x & 1)) continue; /* all nothing, before and after */
         if (rows <= 1 || !(s[8] | s[16] | s[24] | s[32] | s[40] | s[48] | s[56])) {
             s[0] = s[8] = s[16] = s[24] = s[32] = s[40] = s[48] = s[56] = (int32_t)((uint32_t)s[0] << 2);
-            continue;
+        } else if (rows < 16) {
+            LVV_LINE(s[0], s[8], s[16], s[24], 0, 0, 0, 0)
+            LVV_DOWN
+        } else {
+            LVV_LINE(s[0], s[8], s[16], s[24], s[32], s[40], s[48], s[56])
+            LVV_DOWN
         }
-        LVV_LINE(s[0], s[8], s[16], s[24], s[32], s[40], s[48], s[56])
-        s[0] = (int32_t)(e0 + o0 + 512) >> 10;
-        s[56] = (int32_t)(e0 - o0 + 512) >> 10;
-        s[8] = (int32_t)(e1 + o1 + 512) >> 10;
-        s[48] = (int32_t)(e1 - o1 + 512) >> 10;
-        s[16] = (int32_t)(e2 + o2 + 512) >> 10;
-        s[40] = (int32_t)(e2 - o2 + 512) >> 10;
-        s[24] = (int32_t)(e3 + o3 + 512) >> 10;
-        s[32] = (int32_t)(e3 - o3 + 512) >> 10;
     }
     for (int y = 0; y < 8; y++, out += step, c += 8) {
-        LVV_LINE(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7])
-        out[0] = lvv_byte((int32_t)(e0 + o0 + round) >> 17);
-        out[7] = lvv_byte((int32_t)(e0 - o0 + round) >> 17);
-        out[1] = lvv_byte((int32_t)(e1 + o1 + round) >> 17);
-        out[6] = lvv_byte((int32_t)(e1 - o1 + round) >> 17);
-        out[2] = lvv_byte((int32_t)(e2 + o2 + round) >> 17);
-        out[5] = lvv_byte((int32_t)(e2 - o2 + round) >> 17);
-        out[3] = lvv_byte((int32_t)(e3 + o3 + round) >> 17);
-        out[4] = lvv_byte((int32_t)(e3 - o3 + round) >> 17);
+        if (cols <= 1) {
+            memset(out, lvv_byte((int32_t)(((uint32_t)c[0] << 12) + round) >> 17), 8);
+        } else if (cols < 16) {
+            LVV_LINE(c[0], c[1], c[2], c[3], 0, 0, 0, 0)
+            LVV_ACROSS
+        } else {
+            LVV_LINE(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7])
+            LVV_ACROSS
+        }
     }
 }
 
-static void lvv_block(lvv_t *f, lvv_in_t *s, int kind, int *last, uint8_t *out, int step)
+static LVV_FAST void lvv_block(lvv_t *f, lvv_in_t *s, int kind, int *last, uint8_t *out, int step)
 {
-    static const uint8_t order[64] = {0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
+    static LVV_NEAR const uint8_t order[64] = {0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
                                       35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63};
     int32_t c[64];
     const uint16_t *q = f->quant[kind];
     const lvv_codes_t *ac = &f->codes[kind * 2 + 1];
-    uint32_t rows = 1;
+    uint32_t rows = 1, cols = 1;
     memset(c, 0, sizeof(c));
     *last += lvv_number(s, lvv_symbol(s, &f->codes[kind * 2]) & 15);
     if (*last > 32767 || *last < -32768) *last = 0; /* only damaged data */
@@ -213,16 +232,17 @@ static void lvv_block(lvv_t *f, lvv_in_t *s, int kind, int *last, uint8_t *out, 
         if (i > 63) break;
         c[order[i]] = v * q[i];
         rows |= 1u << (order[i] >> 3);
+        cols |= 1u << (order[i] & 7);
     }
-    lvv_unpack(c, rows, out, step);
+    lvv_unpack(c, rows, cols, out, step);
 }
 
 /* ---- One 16 x 16 block, straight to RGB565 ---- */
 
-static void lvv_send(lvv_t *f, lvv_in_t *s, int last[3], int bx, int by)
+static LVV_FAST void lvv_send(lvv_t *f, lvv_in_t *s, int last[3], int bx, int by)
 {
     /* Hides the steps between RGB565 colours. */
-    static const uint8_t pattern[4][4] = {{0, 4, 1, 5}, {6, 2, 7, 3}, {1, 5, 0, 4}, {7, 3, 6, 2}};
+    static LVV_NEAR const uint8_t pattern[4][4] = {{0, 4, 1, 5}, {6, 2, 7, 3}, {1, 5, 0, 4}, {7, 3, 6, 2}};
     uint8_t y[256], u[64], v[64];
     lvv_block(f, s, 0, &last[0], y, 16);
     lvv_block(f, s, 0, &last[0], y + 8, 16);
@@ -279,7 +299,7 @@ static bool lvv_move(lvv_t *f, const uint8_t *modes, const uint8_t *v, const uin
     return true;
 }
 
-bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_changed_t changed, void *user)
+LVV_FAST bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_changed_t changed, void *user)
 {
     int cols = f->w / LVV_BLOCK, rows = f->h / LVV_BLOCK, last[3] = {0, 0, 0};
     const uint8_t *modes = data, *end = data + size;
@@ -313,6 +333,75 @@ bool lvv_picture(lvv_t *f, const uint8_t *data, size_t size, bool full, lvv_chan
     }
     /* Looking past the end is normal, using it is not. */
     return s.made_up <= s.have;
+}
+
+lvv_fit_t lvv_fit(int w, int h, int panel_w, int panel_h, bool full)
+{
+    lvv_fit_t f;
+    uint32_t wide = ((uint32_t)w << 16) / (uint32_t)panel_w, high = ((uint32_t)h << 16) / (uint32_t)panel_h;
+    f.step = (wide < high) == full ? wide : high;
+    if (f.step > 65536) f.step = 65536;
+    if (f.step < 1) f.step = 1;
+    uint32_t fw = ((uint32_t)w << 16) / f.step, fh = ((uint32_t)h << 16) / f.step;
+    f.w = fw < (uint32_t)panel_w ? (int)fw : panel_w;
+    f.h = fh < (uint32_t)panel_h ? (int)fh : panel_h;
+    f.cut_x = (((uint32_t)w << 16) - (uint32_t)f.w * f.step) / 2;
+    f.cut_y = (((uint32_t)h << 16) - (uint32_t)f.h * f.step) / 2;
+    return f;
+}
+
+/* Which panel pixels look at film pixels a up to b. One more on each side, because neighbours are mixed. */
+static void lvv_reach(int a, int b, uint32_t cut, uint32_t step, int most, int *from, int *to)
+{
+    int64_t first = ((int64_t)(a - 1) * 65536 - cut) / step - 1, last = ((int64_t)(b + 1) * 65536 - cut) / step + 2;
+    *from = first < 0 ? 0 : first > most ? most : (int)first;
+    *to = last < *from ? *from : last > most ? most : (int)last;
+}
+
+LVV_FAST void lvv_enlarge(const uint16_t *from, int w, int h, uint16_t *to, const lvv_fit_t *fit, int part[4], uint32_t *room)
+{
+    if (fit->step == 65536 && !fit->cut_x && !fit->cut_y) {
+        for (int y = part[1]; y < part[3]; y++) memcpy(to + (size_t)y * fit->w + part[0], from + (size_t)y * w + part[0], (size_t)(part[2] - part[0]) * 2);
+        return;
+    }
+    const uint32_t apart = 0x07e0f81f; /* green in the top half, so all three colours can be mixed at once */
+    const uint32_t each = 1u | 1u << 11 | 1u << 21; /* one of each colour */
+    /* Always rounding down would make the picture duller, and blue most of all. This spreads the rounding over 16 pixels. */
+    static LVV_NEAR const uint8_t spread[4][4] = { { 1, 17, 5, 21 }, { 25, 9, 29, 13 }, { 7, 23, 3, 19 }, { 31, 15, 27, 11 } };
+    int x1, x2, y1, y2, have[2] = { -1, -1 };
+    lvv_reach(part[0], part[2], fit->cut_x, fit->step, fit->w, &x1, &x2);
+    lvv_reach(part[1], part[3], fit->cut_y, fit->step, fit->h, &y1, &y2);
+    for (int y = y1; y < y2; y++) {
+        int32_t at = (int32_t)(fit->cut_y + (uint32_t)y * fit->step + fit->step / 2) - 32768;
+        if (at < 0) at = 0;
+        int row = at >> 16, below = row + 1 < h ? row + 1 : row;
+        uint32_t part_y = (uint32_t)at >> 11 & 31, *line[2];
+        for (int k = 0; k < 2; k++) { /* each film row is stretched once, and used for the panel rows on both sides of it */
+            int r = k ? below : row;
+            uint32_t *l = line[k] = room + (r & 1) * fit->w;
+            if (have[r & 1] == r) continue;
+            have[r & 1] = r;
+            const uint16_t *s = from + (size_t)r * w;
+            uint32_t p = fit->cut_x + (uint32_t)x1 * fit->step + fit->step / 2;
+            for (int x = x1; x < x2; x++, p += fit->step) {
+                uint32_t q = p < 32768 ? 0 : p - 32768, i = q >> 16, m = q >> 11 & 31;
+                uint32_t a = s[i], b = s[i + 1 < (uint32_t)w ? i + 1 : i];
+                a = (a | a << 16) & apart;
+                b = (b | b << 16) & apart;
+                l[x] = ((a * (32 - m) + b * m + each * 16) >> 5) & apart;
+            }
+        }
+        uint16_t *o = to + (size_t)y * fit->w;
+        const uint8_t *add = spread[y & 3];
+        for (int x = x1; x < x2; x++) {
+            uint32_t c = ((line[0][x] * (32 - part_y) + line[1][x] * part_y + each * add[x & 3]) >> 5) & apart;
+            o[x] = (uint16_t)(c | c >> 16);
+        }
+    }
+    part[0] = x1;
+    part[1] = y1;
+    part[2] = x2;
+    part[3] = y2;
 }
 
 size_t lvv_sound(const uint8_t *data, size_t size, int16_t *out, size_t most, int volume)

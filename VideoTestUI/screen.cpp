@@ -63,7 +63,9 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
     panel_bus_take();
+    uint32_t t = micros();
     send(a->x1, a->y1, a->x2, a->y2, px);
+    screen_count.sent_us += micros() - t;
     panel_bus_give();
     screen_count.pixels += w * h;
     if (lv_display_flush_is_last(d)) screen_count.pictures++;

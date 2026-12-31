@@ -59,3 +59,17 @@ fn board_shows_what_the_encoder_planned() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_enlarged_picture_has_no_mistakes_at_its_edges() {
+    let here = env!("CARGO_MANIFEST_DIR");
+    let exe = std::env::temp_dir().join(format!("lvv-enlarge-{}", std::process::id()));
+    let ok = Command::new("cc")
+        .args(["-std=c99", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-o"])
+        .arg(&exe).arg(format!("-I{here}/../player")).arg(format!("{here}/tests/enlarge.c")).arg(format!("{here}/../player/lvv_decoder.c"))
+        .status().expect("this test needs a C compiler (gcc)").success();
+    assert!(ok, "the enlarging test did not compile");
+    let r = Command::new(&exe).output().unwrap();
+    std::fs::remove_file(&exe).unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+}

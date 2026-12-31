@@ -18,6 +18,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#define W 320 // held sideways, like the board in VideoTestUI
+#define H 240
 lv_obj_t *ui_FilmPanel, *ui_Worker;
 static uint16_t *screen;
 static std::atomic<uint32_t> heard, loud, opened, gaps, pixels;
@@ -117,10 +119,10 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     const uint16_t *p = (const uint16_t *)px;
     panel_bus_take();
     int w = a->x2 - a->x1 + 1;
-    for (int y = a->y1; y <= a->y2; y++, p += w) memcpy(screen + y * 240 + a->x1, p, w * 2);
+    for (int y = a->y1; y <= a->y2; y++, p += w) memcpy(screen + y * W + a->x1, p, w * 2);
     static bool bright;
-    if (a->x1 <= 120 && a->x2 >= 120 && a->y1 <= 160 && a->y2 >= 160) {
-        bool now = (screen[160 * 240 + 120] >> 5 & 63) > 32;
+    if (a->x1 <= W / 2 && a->x2 >= W / 2 && a->y1 <= 150 && a->y2 >= 150) { // between the buttons
+        bool now = (screen[150 * W + W / 2] >> 5 & 63) > 32;
         if (now && !bright) { flashed = esp_timer_get_time(); together(); }
         bright = now;
     }
@@ -177,8 +179,8 @@ static void report(void *)
         to.sin_family = AF_INET;
         to.sin_port = htons(9555);
         to.sin_addr.s_addr = inet_addr("10.0.2.2");
-        if (connect(s, (sockaddr *)&to, sizeof(to)) == 0) for (size_t at = 0; at < 240 * 320 * 2;) {
-            ssize_t n = send(s, (char *)screen + at, 240 * 320 * 2 - at, 0);
+        if (connect(s, (sockaddr *)&to, sizeof(to)) == 0) for (size_t at = 0; at < W * H * 2;) {
+            ssize_t n = send(s, (char *)screen + at, W * H * 2 - at, 0);
             if (n <= 0) break;
             at += n;
         }
@@ -208,16 +210,16 @@ extern "C" void app_main(void)
 
     bus = xSemaphoreCreateMutex();
     card_begin();
-    screen = (uint16_t *)heap_caps_calloc(240 * 320, 2, MALLOC_CAP_SPIRAM);
+    screen = (uint16_t *)heap_caps_calloc(W * H, 2, MALLOC_CAP_SPIRAM);
     lv_init();
     lv_tick_set_cb([]() -> uint32_t { return (uint32_t)(esp_timer_get_time() / 1000); });
-    lv_display_t *d = lv_display_create(240, 320);
-    static uint8_t buf[240 * 40 * 2];
+    lv_display_t *d = lv_display_create(W, H);
+    static uint8_t buf[W * 40 * 2];
     lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(d, flush);
     ui_FilmPanel = lv_obj_create(lv_screen_active());
     lv_obj_remove_style_all(ui_FilmPanel);
-    lv_obj_set_size(ui_FilmPanel, 240, 320);
+    lv_obj_set_size(ui_FilmPanel, W, H);
     for (int i = 0; i < 100; i++) { user_loop(); lv_timer_handler(); vTaskDelay(5); } // before there is a network
     ESP_ERROR_CHECK(esp_eth_start(eth));
     xTaskCreatePinnedToCore(report, "report", 4096, NULL, 1, NULL, 1);

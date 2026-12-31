@@ -194,7 +194,7 @@ progress{width:100%;height:6px;accent-color:var(--hot);margin-top:6px}
 <main id="films" hidden>
 <section aria-label="Add a film">
   <h2>Add a film</h2>
-  <label id="fdrop" class="button" style="display:block;text-align:center;margin:0;padding:14px;color:var(--text)">Choose a film, or drop it here<input id="ffile" type="file" accept="video/*,.mkv,.avi" hidden></label>
+  <label id="fdrop" class="button" style="display:block;text-align:center;margin:0;padding:14px;color:var(--text)">Choose a film, or drop it here<input id="ffile" type="file" accept="video/*,.vav,.mkv,.avi" hidden></label>
   <label>Or a link straight to a video, or its place on this computer<input type="text" id="fsource" placeholder="https://… or /home/me/Videos/film.mp4"></label>
   <button id="flook">Look at it</button>
   <div id="ffound" class="note good" hidden></div>
@@ -204,6 +204,7 @@ progress{width:100%;height:6px;accent-color:var(--hot);margin-top:6px}
   <h3>How it will look</h3>
   <label>Board<select id="fboard"></select></label>
   <div class="two"><label>Panel width<input type="number" id="fw" min="32" max="1024"></label><label>Panel height<input type="number" id="fh" min="32" max="1024"></label></div>
+  <p class="hint" id="fsize" hidden></p>
   <label>A wide film on a tall screen<select id="fturn"><option value="none">Keep it upright</option><option value="right">Lay it along the screen (turn right)</option><option value="left">Lay it along the screen (turn left)</option></select></label>
   <label class="tick"><input type="checkbox" id="ffill">Fill the panel and cut off the edges</label>
   <div class="two"><label>Quality<select id="fquality"><option value="small">Smaller</option><option value="balanced" selected>Balanced</option><option value="best">Best</option></select></label>
@@ -621,9 +622,21 @@ async function toCard(items, folder) {
   fnote(`Put this file in a folder called ${folder} on the card.`, 'good');
 }
 
+// A board that is on says how big its panel is, so nobody has to. A size typed by hand stays.
+let sized = '';
+const fitBoard = () => {
+  const p = lib.panel?.join(' x ');
+  if (!p || p === sized || document.activeElement === $('fw') || document.activeElement === $('fh')) return;
+  sized = p;
+  [$('fw').value, $('fh').value] = lib.panel;
+  $('fsize').textContent = `Set to ${p}, the panel of your board.`;
+  $('fsize').hidden = false;
+  estimate();
+};
 const tell = (what, body) => call('/api/library/' + what, body).then(l => { lib = l; showLibrary(); });
 const boardName = b => 'Board ' + b.id.slice(-4);
 function showLibrary() {
+  fitBoard();
   // Built again only when something in it changed, so buttons do not move under the mouse.
   const key = JSON.stringify([lib.films, lib.songs, lib.waiting, lib.cameras, playing, lib.boards.map(b => b.id), watching?.item.id]);
   if (key !== drawn) {
@@ -725,7 +738,7 @@ $('flook').onclick = fguard(async () => {
 function estimate() {
   if (!found) return;
   const l = look(), turned = l.turn !== 'none', [w, h] = turned ? [found.h, found.w] : [found.w, found.h], s = Math.min(l.w / w, l.h / h),
-    blocks = l.fill ? l.w * l.h / 256 : w * s * h * s / 256, size = found.seconds * (blocks * l.fps * 30 * { small: 0.75, balanced: 1, best: 1.6 }[l.quality] + (l.sound && found.sound ? 33000 : 0));
+    blocks = l.fill ? l.w * l.h / 256 : w * s * h * s / 256, size = found.seconds * (blocks * l.fps * 30 * { small: 0.9, balanced: 1.4, best: 2 }[l.quality] + (l.sound && found.sound ? 33000 : 0));
   $('ffound').textContent = `${time(found.seconds)} long, ${found.w} x ${found.h}, ${found.sound ? 'with sound' : 'no sound'}${found.bytes ? `, ${kb(found.bytes)} to fetch` : ''}. It will be about ${kb(size)} in the Library.`;
   $('ffound').hidden = $('fadd').hidden = false;
 }
@@ -771,6 +784,8 @@ guard(async () => {
   $('fboard').append(...boards.map(b => new Option(b.name)));
   $('board').onchange();
   $('fboard').onchange();
+  sized = '';
+  fitBoard();
   setKind('icon');
   pack(s.pack);
 })();

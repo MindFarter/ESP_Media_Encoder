@@ -26,6 +26,7 @@ void lvv_player_pause(bool pause);
 void lvv_player_skip(int seconds);
 void lvv_player_volume(int percent);
 void lvv_player_stop(void);
+void lvv_player_full(bool full); /* true: no black bars, the edges are cut off. false: the whole film */
 
 #ifdef __cplusplus
 }

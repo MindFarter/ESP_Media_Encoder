@@ -2,7 +2,11 @@
 
 Test your board before you build anything. This is a ready-made LVGL 9 firmware that tries everything **ESP32_Media_Encoder** makes: animations, sounds, films from an SD card, and films over Wi-Fi. There is nothing to design.
 
-**It works.** All 13 tests passed on a real board on 28 December 2026. [See the full results](TEST_RESULTS.txt).
+**It works.** On a real board, all 13 tests passed with v0.0.7, and 12 of 13 with v0.1.1. The thirteenth, a film filling the whole screen over Wi-Fi, plays but skips a few more pictures than the test allows. See [the latest results](TEST_RESULTS.txt) and [the ones from v0.0.7](TEST_RESULTS_v0.0.7.txt).
+
+![A film filling the screen of the real board](photos/full-screen-film.jpg)
+
+[Watch the film play](photos/full-screen-film.mp4), or see [the passed tests on the board](photos/results.mp4) with v0.0.7.
 
 ## What you need
 
@@ -31,6 +35,10 @@ This firmware is made for exactly these parts. For another screen or other pins,
 | | LCK (LRCLK) | 5 |
 | | DIN | 8 |
 
+| Screen and SD card | Pins | Sound chip |
+|---|---|---|
+| ![The back of the screen, with its wires](photos/screen-wiring.jpg) | ![The wires on the board](photos/board-pins.jpg) | ![The PCM5102A sound chip](photos/sound-chip.jpg) |
+
 ## Use it
 
 1. Compile and flash this folder with either of these:
@@ -38,10 +46,10 @@ This firmware is made for exactly these parts. For another screen or other pins,
    - **PlatformIO:** open a terminal in this folder and run `pio run -t upload`.
 2. Unplug the board's USB cable, wait a few seconds, and plug it in again. This gives the SD card a clean start.
 3. Tap **Set up Wi-Fi** at the top of the screen. Type the password on your phone or on the board.
-4. On your computer, open a terminal in this folder and run `python3 start_streaming.py`. Leave it open. This needs Linux.
+4. On your computer, open a terminal in the main folder, the one above this, and run `python3 start.py`. Leave it open.
 5. Tap **Test everything**. It takes about two minutes, then shows the results.
 
-Without Wi-Fi, or on Windows or a Mac, everything except **Film over Wi-Fi** can still be tested.
+Without Wi-Fi, everything except **Film over Wi-Fi** can still be tested.
 
 A 30-second test film is copied to the SD card by itself. Nothing already on the card is changed.
 
@@ -49,15 +57,21 @@ The results are also printed in the serial monitor (115200 baud) every 10 second
 
 **If the card is not found**, tap **Card** at the top of the screen. It says what the card slot answered.
 
-**The film goes on the card by itself, but it is quicker and gentler to copy it with your computer.** Make a folder called `films` on the card and copy `media/bunny.lvv` into it. The board then only has to read.
+**The film goes on the card by itself, but it is quicker and gentler to copy it with your computer.** Make a folder called `films` on the card and copy `media/bunny.lvv` into it. The board then only has to read. When the board copies it, that takes a few minutes. It tries again if the card stumbles, and reads the whole film back to check it.
 
 At start-up the board tries up to five ways for the card and the screen to share their wires, and keeps the first that lasts. The Monitor shows each try.
 
 ## Streaming
 
-`start_streaming.py` puts a one-minute test film in your ESP32_Media_Encoder Library and opens the encoder (v0.0.5 for Linux is included). Add your own films on its **Films** tab, then tap **Stream** on the board.
+`python3 start.py` in the main folder opens the encoder, with a one-minute test film in its Library. Add your own films on its **Films** tab, then tap **Stream** on the board.
 
 Compile the firmware on the same computer that streams: it picks up your Library's code by itself. The compiled `.bin` holds that code, so share this folder, not the `.bin`.
+
+For the sharpest picture, turn the board on first. The **Films** tab then sets the panel to 320 x 240 by itself.
+
+## The film player
+
+Tap the picture to show the buttons. The corners at the bottom right switch to full screen, where the film covers the whole screen and its edges are cut off. Press again to see all of the picture. Tap or drag along the line to go anywhere in the film. The arrow at the top left goes back.
 
 ## What is tested
 

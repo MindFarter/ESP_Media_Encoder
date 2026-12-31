@@ -6,7 +6,7 @@ enum { RESULT_NONE, RESULT_PASS, RESULT_CHECK, RESULT_SKIP };
 typedef struct {
     const char *name;
     int verdict;
-    char text[260];
+    char text[320];
 } result_t;
 
 extern result_t results[];

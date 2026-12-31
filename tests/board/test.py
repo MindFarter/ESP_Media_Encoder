@@ -161,8 +161,16 @@ try:
     order(f"play {film['id']} 0"); wait("start", lambda b: b.get("state") == "playing"); order("stop"); wait("stop", lambda b: b["state"] == "ready"); time.sleep(6)
     free = state["board"]; tap(120, 28)
     wait("a tap in the list plays that film", lambda b: b.get("state") == "playing")
-    tap(120, 60); time.sleep(0.5); tap(120, 320 - 2 * 34 - 4 * 4 - 18 + 26 + 17); wait("the Pause button", lambda b: b["state"] == "paused"); screen("buttons")
-    tap(120, 320 - 34 - 20 + 34); wait("the Films button", lambda b: b["state"] == "ready")
+    # The buttons are shown when a film starts. They hide by themselves, and a tap brings them back.
+    time.sleep(1); screen("buttons"); time.sleep(6); screen("fit")
+    tap(160, 150); time.sleep(0.5); tap(294, 214); time.sleep(7); screen("full")
+    # What fills the panel has no black bars: compare the top rows of the two.
+    top = lambda name: sum((out / f"{name}.raw").read_bytes()[320 * 2 * 8:320 * 2 * 20])
+    assert top("fit") == 0 and top("full") > 0, f"full screen: {top('fit')} {top('full')}"
+    tap(160, 150); time.sleep(0.5); tap(160, 106); wait("the Pause button", lambda b: b["state"] == "paused"); screen("paused")
+    tap(294, 214); time.sleep(3); screen("paused_fit"); assert board()["state"] == "paused" and top("paused_fit") > 0
+    tap(240, 174); wait("the line", lambda b: abs(b["ms"] - ms * 226 // 292) < 6500, 20)
+    tap(26, 26); wait("the way back to the films", lambda b: b["state"] == "ready")
     print("ok  the film list and the buttons on the board"); time.sleep(4)
 
     state["sync"].clear()
